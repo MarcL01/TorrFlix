@@ -7,6 +7,34 @@ connections are refused).
 
 > Only use TorrFlix with content you have the right to download.
 
+![TorrFlix home screen](docs/screenshots/home.jpg)
+
+## Features
+
+- **Netflix-style browsing**: billboard, rails, continue watching, title pages with episode pickers
+- **Prowlarr-only search**: connect once, every indexer is discovered and searched; untick the ones you want skipped
+- **Stream or download**: play while downloading, or keep it; the Download button shows live progress and can't be clicked twice
+- **Never seeds**: uploads disabled, inbound peers refused, torrents leave the swarm when complete
+- **VPN kill switch**: optionally bind all torrent traffic to one interface (`wg0`, `tun0`, …); traffic waits while it's down
+- **Cast from your own device**: Chromecast and AirPlay from the browser, or open in VLC / Infuse / IINA (or any player via `.m3u`)
+- **One binary**: no Docker, no CGo; runs as a service on Linux/macOS or in a terminal on Windows
+
+## Screenshots
+
+| | |
+| --- | --- |
+| ![Title page with sources from Prowlarr](docs/screenshots/title.jpg) | ![Episode picker with per-episode sources](docs/screenshots/episodes.jpg) |
+| **Title page:** every source from your indexers, ranked, with one-click Play or Download | **Series:** pick an episode or grab a full-season pack |
+| ![Search results grouped by title](docs/screenshots/search.jpg) | ![Video player with cast and external player controls](docs/screenshots/player.jpg) |
+| **Search:** releases grouped under the title they belong to | **Player:** subtitles, speed, PiP, AirPlay, Chromecast, "Open in…" |
+| ![Downloads with live progress](docs/screenshots/downloads.jpg) | ![Indexer selection](docs/screenshots/indexers.jpg) |
+| **Downloads:** live progress, pause/resume, file picker, upload stuck at 0 B | **Indexers:** auto-discovered from Prowlarr, all on by default |
+
+![TorrFlix on phones](docs/screenshots/mobile.jpg)
+
+<sub>Screenshots use the built-in demo data (`VITE_MOCK=1 pnpm -C web dev`). Artwork comes from Cinemeta and belongs to its
+respective rights holders; the player shows *Big Buck Bunny* © Blender Foundation (CC BY 3.0).</sub>
+
 ## Install
 
 Download the binary for your platform from the releases page (or build it, see

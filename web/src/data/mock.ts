@@ -196,17 +196,28 @@ function search(q: string, type: string): SearchResult {
     unmatched: [
       { ...releasesFor(items[0])[0], guid: `un-${q}-1`, infoHash: `un-${q}-1`, title: `${q}.Collection.1080p.BluRay.x264-UNKNOWN`, state: 'none', torrentId: undefined },
     ],
-    indexerErrors: [{ indexer: 'TorrentGalaxy', error: 'Request timed out after 30s' }],
+    indexerErrors: [],
   }
+}
+
+// Real credits for the titles that appear in README screenshots; others just omit them.
+const CREDITS: Record<string, { cast: string[]; director: string[]; runtime?: string }> = {
+  tt15239678: { cast: ['Timothée Chalamet', 'Zendaya', 'Rebecca Ferguson', 'Javier Bardem'], director: ['Denis Villeneuve'], runtime: '2h 46m' },
+  tt1160419: { cast: ['Timothée Chalamet', 'Rebecca Ferguson', 'Oscar Isaac'], director: ['Denis Villeneuve'], runtime: '2h 35m' },
+  tt0816692: { cast: ['Matthew McConaughey', 'Anne Hathaway', 'Jessica Chastain'], director: ['Christopher Nolan'], runtime: '2h 49m' },
+  tt1856101: { cast: ['Ryan Gosling', 'Harrison Ford', 'Ana de Armas'], director: ['Denis Villeneuve'], runtime: '2h 44m' },
+  tt11280740: { cast: ['Adam Scott', 'Britt Lower', 'Patricia Arquette'], director: ['Dan Erickson'] },
 }
 
 function detail(type: MetaType, id: string): MetaDetail {
   const it = byId.get(id)
   if (!it) throw new ApiError({ status: 404, title: 'Not found' })
   return {
-    ...it, runtime: type === 'movie' ? '2h 46m' : '45–60m',
-    cast: ['Timothée Chalamet', 'Zendaya', 'Rebecca Ferguson', 'Javier Bardem'].slice(0, 3 + (hash(id) % 2)),
-    director: ['Denis Villeneuve'], trailers: [],
+    ...it,
+    runtime: CREDITS[id]?.runtime ?? (type === 'series' ? '45–60m' : undefined),
+    cast: CREDITS[id]?.cast ?? [],
+    director: CREDITS[id]?.director ?? [],
+    trailers: [],
     seasons: type === 'series'
       ? [1, 2].map((s) => ({
           number: s,
