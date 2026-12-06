@@ -1,0 +1,98 @@
+import { Spinner } from '@heroui/react'
+import { lazy, Suspense, useEffect } from 'react'
+import { createBrowserRouter, Navigate, Outlet, RouterProvider, useLocation, useNavigate } from 'react-router'
+import { ApiError } from '@/data/client'
+import { useMe, useSetupStatus } from '@/data/hooks'
+import { AppLayout } from '@/layouts/AppLayout'
+import { LoginPage, SetupPage } from '@/pages/Auth'
+import DownloadsPage from '@/pages/Downloads'
+import HomePage from '@/pages/Home'
+import SearchPage from '@/pages/Search'
+import SettingsPage from '@/pages/Settings'
+import TitlePage from '@/pages/Title'
+
+// media-chrome + Cast SDK glue are heavy — only load them when watching.
+const WatchPage = lazy(() => import('@/pages/Watch'))
+
+function FullscreenSpinner() {
+  return (
+    <div className="grid min-h-dvh place-items-center">
+      <Spinner size="lg" color="accent" />
+    </div>
+  )
+}
+
+/** Gate: first run → /setup, no session → /login (remembering where you were). */
+function RequireAuth() {
+  const loc = useLocation()
+  const navigate = useNavigate()
+  const setup = useSetupStatus()
+  const me = useMe()
+
+  useEffect(() => {
+    const on = () => navigate('/login', { replace: true, state: { from: loc.pathname + loc.search } })
+    window.addEventListener('torrflix:unauthorized', on)
+    return () => window.removeEventListener('torrflix:unauthorized', on)
+  }, [navigate, loc.pathname, loc.search])
+
+  if (setup.isLoading || (me.isLoading && !setup.data?.authDisabled)) return <FullscreenSpinner />
+  if (setup.data?.needsSetup) return <Navigate to="/setup" replace />
+  if (!setup.data?.authDisabled && me.error instanceof ApiError && me.error.status === 401)
+    return <Navigate to="/login" replace state={{ from: loc.pathname + loc.search }} />
+  return <Outlet />
+}
+
+function ScrollToTop() {
+  const { pathname } = useLocation()
+  useEffect(() => {
+    window.scrollTo({ top: 0 })
+  }, [pathname])
+  return null
+}
+
+function Root() {
+  return (
+    <>
+      <ScrollToTop />
+      <Outlet />
+    </>
+  )
+}
+
+const router = createBrowserRouter([
+  {
+    element: <Root />,
+    children: [
+      { path: '/setup', element: <SetupPage /> },
+      { path: '/login', element: <LoginPage /> },
+      {
+        element: <RequireAuth />,
+        children: [
+          {
+            path: '/watch/:torrentId/:fileIndex',
+            element: (
+              <Suspense fallback={<FullscreenSpinner />}>
+                <WatchPage />
+              </Suspense>
+            ),
+          },
+          {
+            element: <AppLayout />,
+            children: [
+              { index: true, element: <HomePage /> },
+              { path: '/search', element: <SearchPage /> },
+              { path: '/title/:type/:id', element: <TitlePage /> },
+              { path: '/downloads', element: <DownloadsPage /> },
+              { path: '/settings', element: <SettingsPage /> },
+              { path: '*', element: <Navigate to="/" replace /> },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+])
+
+export default function App() {
+  return <RouterProvider router={router} />
+}

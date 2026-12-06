@@ -1,0 +1,375 @@
+// Package dto holds the JSON wire types shared by the API, search and meta packages.
+package dto
+
+import (
+	"net/url"
+	"time"
+)
+
+// ---- system -------------------------------------------------------------
+
+type Health struct {
+	OK      bool   `json:"ok"`
+	Version string `json:"version"`
+}
+
+type InterfaceInfo struct {
+	Name      string   `json:"name"`
+	Up        bool     `json:"up"`
+	Addresses []string `json:"addresses"`
+}
+
+type FFmpegInfo struct {
+	Available bool   `json:"available"`
+	Version   string `json:"version,omitempty"`
+}
+
+type SystemInfo struct {
+	Version          string         `json:"version"`
+	PublicAddress    string         `json:"publicAddress"`
+	TorrentInterface *InterfaceInfo `json:"torrentInterface"`
+	DownloadsDir     string         `json:"downloadsDir"`
+	PlaysCacheMax    int64          `json:"playsCacheMax"`
+	PlaysCacheUsed   int64          `json:"playsCacheUsed"`
+	FFmpeg           FFmpegInfo     `json:"ffmpeg"`
+	AuthDisabled     bool           `json:"authDisabled"`
+}
+
+// ---- setup / auth -------------------------------------------------------
+
+type SetupStatus struct {
+	NeedsSetup   bool `json:"needsSetup"`
+	AuthDisabled bool `json:"authDisabled"`
+}
+
+type Credentials struct {
+	Username string `json:"username" minLength:"1" maxLength:"64"`
+	Password string `json:"password" minLength:"1" maxLength:"256"`
+}
+
+type User struct {
+	ID          int        `json:"id"`
+	Username    string     `json:"username"`
+	CreatedAt   time.Time  `json:"createdAt"`
+	LastLoginAt *time.Time `json:"lastLoginAt,omitempty"`
+}
+
+// ---- settings -----------------------------------------------------------
+
+type ProwlarrSettings struct {
+	URL       string `json:"url"`
+	APIKeySet bool   `json:"apiKeySet"`
+	Connected bool   `json:"connected"`
+	Version   string `json:"version,omitempty"`
+	LastError string `json:"lastError,omitempty"`
+}
+
+type ProwlarrSettingsSaved struct {
+	ProwlarrSettings
+	Indexers []Indexer `json:"indexers"`
+}
+
+type ProwlarrInput struct {
+	URL    string `json:"url"`
+	APIKey string `json:"apiKey,omitempty" doc:"Omit to keep the stored key."`
+}
+
+type ProwlarrTestResult struct {
+	OK           bool   `json:"ok"`
+	Version      string `json:"version,omitempty"`
+	AppName      string `json:"appName,omitempty"`
+	Error        string `json:"error,omitempty"`
+	IndexerCount *int   `json:"indexerCount,omitempty"`
+}
+
+type MetadataSettings struct {
+	TMDBKeySet       bool `json:"tmdbKeySet"`
+	TraktClientIDSet bool `json:"traktClientIdSet"`
+}
+
+type MetadataSettingsInput struct {
+	TMDBKey       *string `json:"tmdbKey,omitempty" doc:"Empty string clears; omit to keep."`
+	TraktClientID *string `json:"traktClientId,omitempty" doc:"Empty string clears; omit to keep."`
+}
+
+// ---- indexers -----------------------------------------------------------
+
+type Indexer struct {
+	ID                int    `json:"id"`
+	ProwlarrID        int    `json:"prowlarrId"`
+	Name              string `json:"name"`
+	Protocol          string `json:"protocol"`
+	Privacy           string `json:"privacy"`
+	EnabledInProwlarr bool   `json:"enabledInProwlarr"`
+	SupportsSearch    bool   `json:"supportsSearch"`
+	Searchable        bool   `json:"searchable"`
+	Excluded          bool   `json:"excluded"`
+}
+
+type IndexerSelection struct {
+	ExcludedIDs []int `json:"excludedIds"`
+}
+
+// ---- search -------------------------------------------------------------
+
+type Quality struct {
+	Resolution string `json:"resolution,omitempty"`
+	Source     string `json:"source,omitempty"`
+	Codec      string `json:"codec,omitempty"`
+	HDR        string `json:"hdr,omitempty"`
+	Audio      string `json:"audio,omitempty"`
+	LowQuality bool   `json:"lowQuality"`
+}
+
+type Release struct {
+	GUID        string     `json:"guid"`
+	IndexerID   int        `json:"indexerId"`
+	Indexer     string     `json:"indexer"`
+	Title       string     `json:"title"`
+	Size        int64      `json:"size"`
+	Seeders     int        `json:"seeders"`
+	Leechers    int        `json:"leechers"`
+	PublishDate *time.Time `json:"publishDate,omitempty"`
+	InfoHash    string     `json:"infoHash,omitempty"`
+	HasMagnet   bool       `json:"hasMagnet"`
+	Quality     Quality    `json:"quality"`
+	Season      *int       `json:"season,omitempty"`
+	Episode     *int       `json:"episode,omitempty"`
+	IsPack      bool       `json:"isPack"`
+	State       string     `json:"state" enum:"none,queued,downloading,paused,completed,playing,waiting_interface,error"`
+	TorrentID   *int       `json:"torrentId,omitempty"`
+	Progress    *float64   `json:"progress,omitempty"`
+}
+
+type TitleGroup struct {
+	Key         string    `json:"key"`
+	IMDbID      string    `json:"imdbId,omitempty"`
+	Type        string    `json:"type" enum:"movie,series"`
+	Name        string    `json:"name"`
+	Year        *int      `json:"year,omitempty"`
+	Poster      string    `json:"poster,omitempty"`
+	Background  string    `json:"background,omitempty"`
+	Logo        string    `json:"logo,omitempty"`
+	Rating      *float64  `json:"rating,omitempty"`
+	Genres      []string  `json:"genres"`
+	Description string    `json:"description,omitempty"`
+	Releases    []Release `json:"releases"`
+}
+
+type IndexerError struct {
+	Indexer string `json:"indexer"`
+	Error   string `json:"error"`
+}
+
+type SearchResult struct {
+	Query         string         `json:"query"`
+	TookMs        int64          `json:"tookMs"`
+	Titles        []TitleGroup   `json:"titles"`
+	Unmatched     []Release      `json:"unmatched"`
+	IndexerErrors []IndexerError `json:"indexerErrors"`
+}
+
+// ---- catalog / meta -----------------------------------------------------
+
+type MetaItem struct {
+	IMDbID      string   `json:"imdbId"`
+	Type        string   `json:"type" enum:"movie,series"`
+	Name        string   `json:"name"`
+	Year        *int     `json:"year,omitempty"`
+	Poster      string   `json:"poster,omitempty"`
+	Background  string   `json:"background,omitempty"`
+	Logo        string   `json:"logo,omitempty"`
+	Rating      *float64 `json:"rating,omitempty"`
+	Genres      []string `json:"genres"`
+	Description string   `json:"description,omitempty"`
+	Progress    *float64 `json:"progress,omitempty"`
+	TorrentID   *int     `json:"torrentId,omitempty"`
+	FileIndex   *int     `json:"fileIndex,omitempty"`
+}
+
+type CatalogRow struct {
+	ID    string     `json:"id"`
+	Title string     `json:"title"`
+	Kind  string     `json:"kind" enum:"continue,downloads,catalog"`
+	Items []MetaItem `json:"items"`
+}
+
+type HomeCatalog struct {
+	Hero *MetaItem    `json:"hero"`
+	Rows []CatalogRow `json:"rows"`
+}
+
+type Trailer struct {
+	YoutubeID string `json:"youtubeId"`
+}
+
+type Episode struct {
+	Episode   int    `json:"episode"`
+	Name      string `json:"name"`
+	Overview  string `json:"overview,omitempty"`
+	Thumbnail string `json:"thumbnail,omitempty"`
+	Released  string `json:"released,omitempty"`
+}
+
+type Season struct {
+	Number   int       `json:"number"`
+	Episodes []Episode `json:"episodes"`
+}
+
+type MetaDetail struct {
+	MetaItem
+	Runtime  string    `json:"runtime,omitempty"`
+	Cast     []string  `json:"cast"`
+	Director []string  `json:"director"`
+	Trailers []Trailer `json:"trailers"`
+	Seasons  []Season  `json:"seasons"`
+}
+
+// ---- torrents -----------------------------------------------------------
+
+type TorrentFile struct {
+	Index          int    `json:"index"`
+	Path           string `json:"path"`
+	Name           string `json:"name"`
+	Size           int64  `json:"size"`
+	BytesCompleted int64  `json:"bytesCompleted"`
+	Selected       bool   `json:"selected"`
+	IsVideo        bool   `json:"isVideo"`
+	IsSubtitle     bool   `json:"isSubtitle"`
+}
+
+type Torrent struct {
+	ID             int           `json:"id"`
+	InfoHash       string        `json:"infoHash"`
+	Name           string        `json:"name"`
+	Mode           string        `json:"mode" enum:"play,download"`
+	Status         string        `json:"status" enum:"resolving,fetching_metadata,queued,downloading,paused,waiting_interface,completed,error,removed"`
+	Size           int64         `json:"size"`
+	BytesCompleted int64         `json:"bytesCompleted"`
+	Progress       float64       `json:"progress"`
+	DownRate       int64         `json:"downRate"`
+	Peers          int           `json:"peers"`
+	ETA            *int64        `json:"eta,omitempty" doc:"Seconds remaining."`
+	Error          string        `json:"error,omitempty"`
+	IMDbID         string        `json:"imdbId,omitempty"`
+	MetaType       string        `json:"metaType,omitempty" enum:"movie,series"`
+	Poster         string        `json:"poster,omitempty"`
+	Background     string        `json:"background,omitempty"`
+	AddedAt        time.Time     `json:"addedAt"`
+	CompletedAt    *time.Time    `json:"completedAt,omitempty"`
+	Uploaded       int64         `json:"uploaded" doc:"Bytes uploaded to peers; always 0 (TorrFlix never seeds)."`
+	Files          []TorrentFile `json:"files"`
+}
+
+type AddTorrentInput struct {
+	GUID      string `json:"guid,omitempty"`
+	IndexerID *int   `json:"indexerId,omitempty"`
+	Magnet    string `json:"magnet,omitempty"`
+	Mode      string `json:"mode" enum:"play,download"`
+	IMDbID    string `json:"imdbId,omitempty"`
+	Type      string `json:"type,omitempty" enum:"movie,series"`
+	Season    *int   `json:"season,omitempty"`
+	Episode   *int   `json:"episode,omitempty"`
+	Title     string `json:"title,omitempty"`
+}
+
+type FileSelection struct {
+	Selected []int `json:"selected"`
+}
+
+// ---- playback / progress ------------------------------------------------
+
+type Subtitle struct {
+	Label string `json:"label"`
+	Lang  string `json:"lang,omitempty"`
+	URL   string `json:"url"`
+}
+
+type Playback struct {
+	StreamURL       string     `json:"streamUrl"`
+	CastURL         string     `json:"castUrl"`
+	M3UURL          string     `json:"m3uUrl"`
+	Mime            string     `json:"mime"`
+	BrowserPlayable bool       `json:"browserPlayable"`
+	RemuxURL        string     `json:"remuxUrl,omitempty"`
+	Subtitles       []Subtitle `json:"subtitles"`
+	ResumeAt        *float64   `json:"resumeAt,omitempty"`
+	Title           string     `json:"title"`
+	Poster          string     `json:"poster,omitempty"`
+	Background      string     `json:"background,omitempty"`
+}
+
+type FileStatus struct {
+	Ready         bool  `json:"ready"`
+	BufferedBytes int64 `json:"bufferedBytes"`
+	DownRate      int64 `json:"downRate"`
+	Peers         int   `json:"peers"`
+}
+
+type ProgressInput struct {
+	TorrentID   int     `json:"torrentId"`
+	FileIndex   int     `json:"fileIndex"`
+	PositionSec float64 `json:"positionSec"`
+	DurationSec float64 `json:"durationSec"`
+	IMDbID      string  `json:"imdbId,omitempty"`
+}
+
+// ---- events -------------------------------------------------------------
+
+type TorrentProgressEvent struct {
+	ID             int     `json:"id"`
+	BytesCompleted int64   `json:"bytesCompleted"`
+	Progress       float64 `json:"progress"`
+	DownRate       int64   `json:"downRate"`
+	Peers          int     `json:"peers"`
+	ETA            *int64  `json:"eta,omitempty"`
+	Status         string  `json:"status"`
+}
+
+type TorrentRemovedEvent struct {
+	ID int `json:"id"`
+}
+
+type InterfaceStatusEvent struct {
+	Name string `json:"name"`
+	Up   bool   `json:"up"`
+}
+
+type IndexersSyncedEvent struct {
+	Count int `json:"count"`
+}
+
+// ProxyImg rewrites a third-party image URL to the local image proxy.
+func ProxyImg(u string) string {
+	if u == "" || len(u) < 4 || u[:4] != "http" {
+		return u
+	}
+	return "/api/img?u=" + url.QueryEscape(u)
+}
+
+// ReleaseState maps a torrent's status/mode onto Release.state.
+func ReleaseState(status, mode string) string {
+	switch status {
+	case "completed":
+		return "completed"
+	case "error":
+		return "error"
+	case "paused":
+		return "paused"
+	case "waiting_interface":
+		return "waiting_interface"
+	case "downloading":
+		if mode == "play" {
+			return "playing"
+		}
+		return "downloading"
+	case "resolving", "fetching_metadata", "queued":
+		return "queued"
+	}
+	return "none"
+}
+
+// TorrentAdded and TorrentUpdated give the two SSE events distinct Go types (Huma maps
+// event names by type); they serialize exactly like Torrent.
+type TorrentAdded struct{ Torrent }
+type TorrentUpdated struct{ Torrent }

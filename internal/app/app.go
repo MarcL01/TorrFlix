@@ -1,0 +1,236 @@
+// Package app wires every component together and runs the server.
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/torrflix/torrflix/internal/api"
+	"github.com/torrflix/torrflix/internal/auth"
+	"github.com/torrflix/torrflix/internal/config"
+	"github.com/torrflix/torrflix/internal/db"
+	"github.com/torrflix/torrflix/internal/dto"
+	"github.com/torrflix/torrflix/internal/engine"
+	"github.com/torrflix/torrflix/internal/events"
+	"github.com/torrflix/torrflix/internal/meta"
+	"github.com/torrflix/torrflix/internal/netbind"
+	"github.com/torrflix/torrflix/internal/search"
+	"github.com/torrflix/torrflix/internal/settings"
+	"github.com/torrflix/torrflix/internal/stream"
+)
+
+// App is a running TorrFlix server.
+type App struct {
+	Cfg     config.Config
+	Version string
+	Log     *slog.Logger
+	DB      *db.DB
+	Engine  *engine.Engine
+	Server  *http.Server
+	Addr    net.Addr
+	Bus     *events.Broker
+	Meta    *meta.Service
+	Search  *search.Service
+
+	ln     net.Listener
+	cancel context.CancelFunc
+}
+
+// New builds the app (opens DB, runs migrations, starts the engine) and binds the listener.
+func New(ctx context.Context, cfg config.Config, version string, ui fs.FS, log *slog.Logger) (*App, error) {
+	a := &App{Cfg: cfg, Version: version, Log: log, Bus: events.NewBroker()}
+	if err := os.MkdirAll(cfg.DataDir, 0o755); err != nil {
+		return nil, fmt.Errorf("data_dir: %w", err)
+	}
+	d, err := db.Open(cfg.DataDir)
+	if err != nil {
+		return nil, err
+	}
+	a.DB = d
+	if err := d.Migrate(ctx, version); err != nil {
+		d.Close()
+		return nil, err
+	}
+
+	st := settings.New(d.Client)
+	secret, err := st.Secret(ctx)
+	if err != nil {
+		d.Close()
+		return nil, err
+	}
+	authSvc := auth.New(d.Client, cfg.Auth.Disabled, cfg.SessionTTL())
+	metaSvc := meta.New(d.Client, st, version, filepath.Join(cfg.DataDir, "imgcache"))
+	searchSvc := search.New(d.Client, st, metaSvc, a.Bus, version)
+	a.Meta, a.Search = metaSvc, searchSvc
+	metaSvc.ExtraImageHost = func(ctx context.Context) string {
+		if p, err := st.Prowlarr(ctx); err == nil && p.URL != "" {
+			if u, err := neturlHost(p.URL); err == nil {
+				return u
+			}
+		}
+		return ""
+	}
+
+	var binder *netbind.Binder
+	if cfg.Torrent.Interface != "" {
+		binder = netbind.New(cfg.Torrent.Interface)
+	}
+	eng := engine.New(engine.Config{
+		DataDir: cfg.DataDir, DownloadsDir: cfg.Torrent.DownloadsDir, PlaysCacheMax: cfg.PlaysCacheMax(),
+		MaxConnections: cfg.Torrent.MaxConnections, DownloadRateLimit: cfg.DownloadRateLimit(),
+		DHT: cfg.Torrent.DHT, PEX: cfg.Torrent.PEX, UserAgent: "TorrFlix/" + version,
+	}, d.Client, a.Bus, binder, log)
+	if err := eng.Start(ctx); err != nil {
+		d.Close()
+		return nil, err
+	}
+	a.Engine = eng
+
+	ff := stream.DetectFFmpeg(cfg.FFmpeg.Path)
+	ln, err := net.Listen("tcp", cfg.Listen)
+	if err != nil {
+		eng.Close()
+		d.Close()
+		return nil, fmt.Errorf("listen %s: %w", cfg.Listen, err)
+	}
+	a.ln, a.Addr = ln, ln.Addr()
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+
+	sh := &stream.Handler{Eng: eng, DB: d.Client, Signer: stream.NewSigner(secret), FFmpeg: ff, Log: log,
+		LocalBase: "http://127.0.0.1:" + port}
+	srv := &api.Server{Version: version, Cfg: cfg, DB: d.Client, Auth: authSvc, Settings: st, Search: searchSvc, Meta: metaSvc,
+		Eng: eng, Bus: a.Bus, Stream: sh, FFmpeg: ff}
+	srv.Init()
+
+	mux := http.NewServeMux()
+	humaAPI := api.NewHumaAPI(mux, version)
+	srv.Register(humaAPI)
+	var _ huma.API = humaAPI
+	mux.Handle("GET /api/img", metaSvc.ImageHandler())
+	sh.Register(mux)
+	mux.Handle("/", api.SPAHandler(ui))
+
+	a.Server = &http.Server{Handler: srv.Middleware(mux), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+
+	bg, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	a.cancel = cancel
+	if binder != nil {
+		go binder.Watch(bg, 2*time.Second, func(s netbind.Status) {
+			a.Bus.Publish("interface.status", dto.InterfaceStatusEvent{Name: s.Name, Up: s.Up})
+			if s.Up {
+				if err := eng.ResumeClient(); err != nil {
+					log.Error("resume torrent client", "err", err)
+				}
+			} else {
+				eng.Suspend()
+			}
+		})
+	}
+	go func() { // initial indexer sync + periodic cache cleanup
+		if searchSvc.Configured(bg) {
+			if _, err := searchSvc.Sync(bg); err != nil {
+				log.Warn("initial indexer sync failed", "err", err)
+			}
+		}
+		t := time.NewTicker(6 * time.Hour)
+		defer t.Stop()
+		for {
+			metaSvc.PurgeExpired(bg)
+			select {
+			case <-bg.Done():
+				return
+			case <-t.C:
+			}
+		}
+	}()
+	return a, nil
+}
+
+func neturlHost(raw string) (string, error) {
+	u, err := parseURL(raw)
+	if err != nil {
+		return "", err
+	}
+	return u, nil
+}
+
+// Banner returns the startup message with the URLs to open.
+func (a *App) Banner() string {
+	_, port, _ := net.SplitHostPort(a.Addr.String())
+	var b strings.Builder
+	fmt.Fprintf(&b, "TorrFlix %s is running\n  Local:   http://localhost:%s\n", a.Version, port)
+	if host, _, _ := net.SplitHostPort(a.Addr.String()); host == "" || host == "0.0.0.0" || host == "::" {
+		for _, ip := range lanIPs() {
+			fmt.Fprintf(&b, "  Network: http://%s:%s\n", ip, port)
+		}
+	}
+	if a.Cfg.PublicAddress != "" {
+		fmt.Fprintf(&b, "  Public:  %s\n", a.Cfg.PublicAddress)
+	}
+	fmt.Fprintf(&b, "  Data:    %s\n  Downloads: %s", a.Cfg.DataDir, a.Cfg.Torrent.DownloadsDir)
+	if a.Cfg.Torrent.Interface != "" {
+		fmt.Fprintf(&b, "\n  Torrent traffic bound to interface %q (fails closed while it is down)", a.Cfg.Torrent.Interface)
+	}
+	if a.Cfg.Auth.Disabled {
+		b.WriteString("\n  WARNING: authentication is disabled (auth.disabled = true)")
+	}
+	return b.String()
+}
+
+func lanIPs() []string {
+	var out []string
+	addrs, _ := net.InterfaceAddrs()
+	for _, a := range addrs {
+		if ipn, ok := a.(*net.IPNet); ok && ipn.IP.To4() != nil && !ipn.IP.IsLoopback() && !ipn.IP.IsLinkLocalUnicast() {
+			out = append(out, ipn.IP.String())
+		}
+	}
+	return out
+}
+
+// Serve blocks serving HTTP until ctx is cancelled, then shuts down gracefully.
+func (a *App) Serve(ctx context.Context) error {
+	errc := make(chan error, 1)
+	go func() { errc <- a.Server.Serve(a.ln) }()
+	select {
+	case err := <-errc:
+		a.Close()
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
+	case <-ctx.Done():
+	}
+	a.Log.Info("shutting down")
+	sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := a.Server.Shutdown(sctx); err != nil {
+		a.Server.Close() // drain window elapsed: cut remaining streams
+	}
+	a.Close()
+	return nil
+}
+
+// Close stops the engine, background jobs and the database.
+func (a *App) Close() {
+	if a.cancel != nil {
+		a.cancel()
+	}
+	if a.Engine != nil {
+		_ = a.Engine.Close()
+	}
+	if a.DB != nil {
+		_ = a.DB.Close()
+	}
+}

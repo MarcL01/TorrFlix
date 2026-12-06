@@ -1,0 +1,159 @@
+@import "tailwindcss";
+@import "@heroui/styles";
+@import "@fontsource-variable/inter";
+
+/* ──────────────────────────────────────────────────────────────
+   TorrFlix theme — cinematic near-black canvas, warm crimson accent.
+   HeroUI v3 is driven by CSS variables; these unlayered overrides win
+   over the library's layered defaults.
+   ────────────────────────────────────────────────────────────── */
+:root,
+.dark,
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  --background: oklch(0.145 0.004 285);
+  --foreground: oklch(0.97 0.002 285);
+
+  --surface: oklch(0.19 0.005 285);
+  --surface-foreground: var(--foreground);
+  --surface-secondary: oklch(0.225 0.006 285);
+  --surface-secondary-foreground: var(--foreground);
+  --surface-tertiary: oklch(0.26 0.007 285);
+  --surface-tertiary-foreground: var(--foreground);
+
+  --overlay: oklch(0.2 0.006 285);
+  --overlay-foreground: var(--foreground);
+
+  --muted: oklch(0.7 0.01 285);
+
+  --default: oklch(0.27 0.006 285);
+  --default-foreground: var(--foreground);
+
+  /* Crimson — cinematic, Netflix-adjacent but our own hue */
+  --accent: oklch(0.6 0.225 24);
+  --accent-foreground: oklch(0.99 0 0);
+
+  --success: oklch(0.72 0.17 152);
+  --success-foreground: oklch(0.16 0.01 152);
+  --warning: oklch(0.8 0.15 78);
+  --warning-foreground: oklch(0.2 0.02 78);
+  --danger: oklch(0.64 0.22 25);
+  --danger-foreground: oklch(0.99 0 0);
+
+  --field-background: oklch(0.22 0.006 285);
+  --field-foreground: var(--foreground);
+  --field-placeholder: oklch(0.6 0.01 285);
+  --field-border: oklch(1 0 0 / 0.08);
+
+  --border: oklch(1 0 0 / 0.09);
+  --separator: oklch(1 0 0 / 0.07);
+  --focus: oklch(0.85 0.02 285);
+  --link: var(--foreground);
+  --backdrop: rgba(0, 0, 0, 0.72);
+
+  --radius: 0.5rem;
+
+  --scrollbar-thumb: oklch(1 0 0 / 0.14);
+}
+
+@theme {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --color-brand: oklch(0.6 0.225 24);
+  --color-brand-bright: oklch(0.66 0.23 26);
+  --color-ink: oklch(0.145 0.004 285);
+  --animate-shimmer: shimmer 2.2s linear infinite;
+  --animate-fade-up: fade-up 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+
+  @keyframes shimmer {
+    from { background-position: 200% 0; }
+    to { background-position: -200% 0; }
+  }
+  @keyframes fade-up {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: none; }
+  }
+}
+
+html,
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  min-height: 100dvh;
+  overflow-x: hidden;
+}
+
+::selection {
+  background: color-mix(in oklab, var(--accent) 55%, transparent);
+  color: white;
+}
+
+@layer utilities {
+  /* Horizontal rails: hide scrollbar but keep scrolling */
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Billboard fades into the page canvas */
+  .fade-bottom {
+    background: linear-gradient(
+      to bottom,
+      transparent 0%,
+      color-mix(in oklab, var(--background) 35%, transparent) 55%,
+      var(--background) 100%
+    );
+  }
+  .fade-left {
+    background: linear-gradient(
+      to right,
+      color-mix(in oklab, var(--background) 92%, transparent) 0%,
+      color-mix(in oklab, var(--background) 55%, transparent) 38%,
+      transparent 70%
+    );
+  }
+
+  .text-shadow-hero {
+    text-shadow: 0 2px 24px rgb(0 0 0 / 0.55);
+  }
+
+  .skeleton-shine {
+    background: linear-gradient(
+      100deg,
+      oklch(1 0 0 / 0.04) 20%,
+      oklch(1 0 0 / 0.09) 40%,
+      oklch(1 0 0 / 0.04) 60%
+    );
+    background-size: 200% 100%;
+    animation: var(--animate-shimmer);
+  }
+}
+
+/* media-chrome theming to match the app */
+media-controller {
+  --media-primary-color: #fff;
+  --media-secondary-color: transparent;
+  --media-control-background: transparent;
+  --media-control-hover-background: oklch(1 0 0 / 0.1);
+  --media-range-track-background: oklch(1 0 0 / 0.25);
+  --media-range-bar-color: var(--accent);
+  --media-range-thumb-background: var(--accent);
+  --media-range-track-height: 4px;
+  --media-time-range-buffered-color: oklch(1 0 0 / 0.45);
+  --media-font-family: var(--font-sans);
+  --media-icon-color: #fff;
+  --media-tooltip-display: none;
+  width: 100%;
+  height: 100%;
+}

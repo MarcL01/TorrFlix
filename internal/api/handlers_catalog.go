@@ -1,0 +1,188 @@
+package api
+
+import (
+	"context"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/torrflix/torrflix/ent"
+	enttorrent "github.com/torrflix/torrflix/ent/torrent"
+	entuser "github.com/torrflix/torrflix/ent/user"
+	entwatch "github.com/torrflix/torrflix/ent/watchprogress"
+	"github.com/torrflix/torrflix/internal/auth"
+	"github.com/torrflix/torrflix/internal/dto"
+)
+
+func proxyItem(it *dto.MetaItem) {
+	it.Poster, it.Background, it.Logo = dto.ProxyImg(it.Poster), dto.ProxyImg(it.Background), dto.ProxyImg(it.Logo)
+	if it.Genres == nil {
+		it.Genres = []string{}
+	}
+}
+
+func proxyItems(l []dto.MetaItem) []dto.MetaItem {
+	if l == nil {
+		return []dto.MetaItem{}
+	}
+	for i := range l {
+		proxyItem(&l[i])
+	}
+	return l
+}
+
+func (s *Server) getMeta(ctx context.Context, in *MetaPath) (*out[MetaDetail], error) {
+	d, err := s.Meta.Detail(ctx, in.Type, in.IMDbID)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	proxyItem(&d.MetaItem)
+	for i := range d.Seasons {
+		for j := range d.Seasons[i].Episodes {
+			d.Seasons[i].Episodes[j].Thumbnail = dto.ProxyImg(d.Seasons[i].Episodes[j].Thumbnail)
+		}
+	}
+	return &out[MetaDetail]{d}, nil
+}
+
+// itemFromTorrent builds a MetaItem for rows that come from the user's own library.
+func (s *Server) itemFromTorrent(ctx context.Context, t *ent.Torrent) dto.MetaItem {
+	it := dto.MetaItem{Type: "movie", Name: t.SourceTitle, Genres: []string{}, TorrentID: &t.ID}
+	if it.Name == "" {
+		it.Name = t.Name
+	}
+	if t.MetaType != nil {
+		it.Type = string(*t.MetaType)
+	}
+	if t.ImdbID != nil {
+		it.IMDbID = *t.ImdbID
+		if d, err := s.Meta.Detail(ctx, it.Type, it.IMDbID); err == nil {
+			it = d.MetaItem
+			it.TorrentID = &t.ID
+		}
+	}
+	if t.Poster != nil && it.Poster == "" {
+		it.Poster = *t.Poster
+	}
+	if t.Background != nil && it.Background == "" {
+		it.Background = *t.Background
+	}
+	return it
+}
+
+func (s *Server) homeCatalog(ctx context.Context, in *Empty) (*out[HomeCatalog], error) {
+	user := auth.UserFrom(ctx)
+	cat := HomeCatalog{Rows: []CatalogRow{}}
+	ms, _ := s.Settings.Metadata(ctx)
+
+	// Continue watching.
+	if user != nil {
+		wps, _ := s.DB.WatchProgress.Query().Where(entwatch.HasUserWith(entuser.ID(user.ID)), entwatch.PositionSecGT(5)).
+			WithTorrent().Order(ent.Desc(entwatch.FieldUpdatedAt)).Limit(40).All(ctx)
+		items := []dto.MetaItem{}
+		seen := map[int]bool{}
+		for _, wp := range wps {
+			t := wp.Edges.Torrent
+			if t == nil || seen[t.ID] {
+				continue
+			}
+			if wp.DurationSec > 0 && wp.PositionSec > wp.DurationSec-60 {
+				continue // finished
+			}
+			seen[t.ID] = true
+			it := s.itemFromTorrent(ctx, t)
+			fi := wp.FileIndex
+			it.FileIndex = &fi
+			if wp.DurationSec > 0 {
+				p := wp.PositionSec / wp.DurationSec
+				it.Progress = &p
+			}
+			items = append(items, it)
+			if len(items) >= 20 {
+				break
+			}
+		}
+		if len(items) > 0 {
+			cat.Rows = append(cat.Rows, CatalogRow{ID: "continue", Title: "Continue Watching", Kind: "continue", Items: proxyItems(items)})
+		}
+	}
+	// My downloads.
+	if rows, err := s.DB.Torrent.Query().Where(enttorrent.ModeEQ("download"), enttorrent.StatusNEQ("removed")).
+		Order(ent.Desc(enttorrent.FieldAddedAt)).Limit(20).All(ctx); err == nil && len(rows) > 0 {
+		items := make([]dto.MetaItem, 0, len(rows))
+		for _, t := range rows {
+			it := s.itemFromTorrent(ctx, t)
+			if v, err := s.Eng.View(ctx, t.ID); err == nil {
+				p := v.Progress
+				it.Progress = &p
+			}
+			items = append(items, it)
+		}
+		cat.Rows = append(cat.Rows, CatalogRow{ID: "downloads", Title: "My Downloads", Kind: "downloads", Items: proxyItems(items)})
+	}
+
+	// Provider rows, fetched concurrently; failures only drop that row.
+	type spec struct {
+		id, title string
+		fetch     func(context.Context) ([]dto.MetaItem, error)
+	}
+	var specs []spec
+	if ms.TraktClientID != "" {
+		specs = append(specs,
+			spec{"trending-movies", "Trending Movies", func(c context.Context) ([]dto.MetaItem, error) {
+				return s.Meta.TraktRow(c, ms.TraktClientID, "movie", "trending")
+			}},
+			spec{"trending-series", "Trending Shows", func(c context.Context) ([]dto.MetaItem, error) {
+				return s.Meta.TraktRow(c, ms.TraktClientID, "series", "trending")
+			}})
+	}
+	specs = append(specs,
+		spec{"popular-movies", "Popular Movies", func(c context.Context) ([]dto.MetaItem, error) { return s.Meta.Catalog(c, "movie", "") }},
+		spec{"popular-series", "Popular Series", func(c context.Context) ([]dto.MetaItem, error) { return s.Meta.Catalog(c, "series", "") }})
+	for _, g := range []struct{ typ, genre string }{{"movie", "Action"}, {"movie", "Comedy"}, {"movie", "Sci-Fi"}, {"series", "Drama"}, {"series", "Crime"}} {
+		label := "Movies"
+		if g.typ == "series" {
+			label = "Series"
+		}
+		specs = append(specs, spec{fmt.Sprintf("top-%s-%s", g.typ, g.genre), fmt.Sprintf("Top %s %s", g.genre, label),
+			func(c context.Context) ([]dto.MetaItem, error) { return s.Meta.Catalog(c, g.typ, g.genre) }})
+	}
+	results := make([][]dto.MetaItem, len(specs))
+	cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	var wg sync.WaitGroup
+	for i, sp := range specs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if items, err := sp.fetch(cctx); err == nil {
+				if len(items) > 20 {
+					items = items[:20]
+				}
+				results[i] = items
+			}
+		}()
+	}
+	wg.Wait()
+	var heroSrc *dto.MetaItem
+	for i, sp := range specs {
+		if len(results[i]) == 0 {
+			continue
+		}
+		items := results[i]
+		if heroSrc == nil && (sp.id == "trending-movies" || sp.id == "popular-movies") {
+			c := items[0]
+			heroSrc = &c
+		}
+		cat.Rows = append(cat.Rows, CatalogRow{ID: sp.id, Title: sp.title, Kind: "catalog", Items: proxyItems(append([]dto.MetaItem(nil), items...))})
+	}
+	if heroSrc != nil {
+		hero := *heroSrc
+		if d, err := s.Meta.Detail(ctx, hero.Type, hero.IMDbID); err == nil {
+			hero = d.MetaItem
+		}
+		proxyItem(&hero)
+		cat.Hero = &hero
+	}
+	return &out[HomeCatalog]{cat}, nil
+}

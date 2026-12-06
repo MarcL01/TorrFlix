@@ -1,0 +1,19 @@
+# Build output
+/bin/
+/dist/
+web/dist/*
+!web/dist/.gitkeep
+web/node_modules/
+web/.vite/
+
+# Runtime data (never commit)
+*.db
+*.db-shm
+*.db-wal
+/data/
+torrflix.toml
+
+# Local tooling
+.claude/settings.local.json
+.DS_Store
+Thumbs.db

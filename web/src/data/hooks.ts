@@ -1,0 +1,340 @@
+import { useEffect } from 'react'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { QueryClient } from '@tanstack/react-query'
+import { api, ApiError } from './client'
+import type {
+  AddTorrentInput,
+  HomeCatalog,
+  Indexer,
+  MetaDetail,
+  MetaType,
+  MetadataSettings,
+  Playback,
+  ProwlarrSettings,
+  ProwlarrTestResult,
+  Release,
+  ReleaseState,
+  SearchResult,
+  SetupStatus,
+  SystemInfo,
+  Torrent,
+  TorrentStatus,
+  User,
+} from './types'
+
+export const qk = {
+  setup: ['setup'] as const,
+  me: ['me'] as const,
+  system: ['system'] as const,
+  home: ['home'] as const,
+  search: (q: string, type: string) => ['search', q, type] as const,
+  meta: (type: MetaType, id: string) => ['meta', type, id] as const,
+  releases: (type: MetaType, id: string, season?: number, episode?: number) =>
+    ['releases', type, id, season ?? null, episode ?? null] as const,
+  torrents: ['torrents'] as const,
+  torrent: (id: number) => ['torrent', id] as const,
+  prowlarr: ['settings', 'prowlarr'] as const,
+  metadata: ['settings', 'metadata'] as const,
+  indexers: ['indexers'] as const,
+}
+
+const ACTIVE: TorrentStatus[] = ['resolving', 'fetching_metadata', 'queued', 'downloading']
+export const isActive = (s: TorrentStatus) => ACTIVE.includes(s)
+
+/* ── Session ─────────────────────────────────────────────── */
+
+export const useSetupStatus = () =>
+  useQuery({ queryKey: qk.setup, queryFn: () => api<SetupStatus>('GET', '/api/setup'), staleTime: 60_000 })
+
+export const useMe = () =>
+  useQuery({
+    queryKey: qk.me,
+    queryFn: () => api<User>('GET', '/api/auth/me'),
+    retry: (n, e) => !(e instanceof ApiError && e.status === 401) && n < 1,
+    staleTime: 5 * 60_000,
+  })
+
+export function useSetup() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (b: { username: string; password: string }) => api<User>('POST', '/api/setup', b),
+    onSuccess: (u) => {
+      qc.setQueryData(qk.me, u)
+      qc.setQueryData<SetupStatus>(qk.setup, (s) => (s ? { ...s, needsSetup: false } : s))
+    },
+  })
+}
+
+export function useLogin() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (b: { username: string; password: string }) => api<User>('POST', '/api/auth/login', b),
+    onSuccess: (u) => qc.setQueryData(qk.me, u),
+  })
+}
+
+export function useLogout() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => api<void>('POST', '/api/auth/logout'),
+    onSettled: () => {
+      qc.clear()
+      window.location.assign('/login')
+    },
+  })
+}
+
+export const useSystem = () =>
+  useQuery({ queryKey: qk.system, queryFn: () => api<SystemInfo>('GET', '/api/system'), refetchInterval: 30_000 })
+
+/* ── Browse ──────────────────────────────────────────────── */
+
+export const useHome = () =>
+  useQuery({ queryKey: qk.home, queryFn: () => api<HomeCatalog>('GET', '/api/catalog/home'), staleTime: 5 * 60_000 })
+
+export const useSearch = (q: string, type: 'all' | MetaType) =>
+  useQuery({
+    queryKey: qk.search(q, type),
+    queryFn: () => api<SearchResult>('GET', `/api/search?q=${encodeURIComponent(q)}&type=${type}`),
+    enabled: q.trim().length > 1,
+    placeholderData: keepPreviousData,
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+    retry: false,
+  })
+
+export const useMeta = (type: MetaType, id: string) =>
+  useQuery({
+    queryKey: qk.meta(type, id),
+    queryFn: () => api<MetaDetail>('GET', `/api/meta/${type}/${id}`),
+    staleTime: 60 * 60_000,
+  })
+
+export const useTitleReleases = (type: MetaType, id: string, season?: number, episode?: number, enabled = true) =>
+  useQuery({
+    queryKey: qk.releases(type, id, season, episode),
+    queryFn: () => {
+      const p = new URLSearchParams()
+      if (season != null) p.set('season', String(season))
+      if (episode != null) p.set('episode', String(episode))
+      const qs = p.toString()
+      return api<SearchResult>('GET', `/api/meta/${type}/${id}/releases${qs ? `?${qs}` : ''}`)
+    },
+    enabled,
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+    retry: false,
+  })
+
+/* ── Torrents ────────────────────────────────────────────── */
+
+export const useTorrents = () =>
+  useQuery({
+    queryKey: qk.torrents,
+    queryFn: () => api<Torrent[]>('GET', '/api/torrents'),
+    // SSE patches this cache live; polling is only a safety net while something is moving.
+    refetchInterval: (q) => (q.state.data?.some((t) => isActive(t.status)) ? 4000 : 30_000),
+  })
+
+export const useTorrent = (id: number) =>
+  useQuery({ queryKey: qk.torrent(id), queryFn: () => api<Torrent>('GET', `/api/torrents/${id}`) })
+
+/** Patch every cached release that refers to this torrent (search + title pages). */
+export function patchReleaseState(
+  qc: QueryClient,
+  match: { guid?: string; infoHash?: string; torrentId?: number },
+  patch: Partial<Pick<Release, 'state' | 'torrentId' | 'progress'>>,
+) {
+  const fix = (r: Release): Release =>
+    (match.guid && r.guid === match.guid) ||
+    (match.infoHash && r.infoHash === match.infoHash) ||
+    (match.torrentId != null && r.torrentId === match.torrentId)
+      ? { ...r, ...patch }
+      : r
+  for (const prefix of ['search', 'releases']) {
+    qc.setQueriesData<SearchResult>({ queryKey: [prefix] }, (d) =>
+      d
+        ? {
+            ...d,
+            titles: d.titles.map((t) => ({ ...t, releases: t.releases.map(fix) })),
+            unmatched: d.unmatched.map(fix),
+          }
+        : d,
+    )
+  }
+}
+
+export function stateFromTorrent(t: Pick<Torrent, 'status' | 'mode'>): ReleaseState {
+  switch (t.status) {
+    case 'completed':
+      return 'completed'
+    case 'paused':
+      return 'paused'
+    case 'error':
+      return 'error'
+    case 'waiting_interface':
+      return 'waiting_interface'
+    case 'downloading':
+      return t.mode === 'play' ? 'playing' : 'downloading'
+    case 'removed':
+      return 'none'
+    default:
+      return 'queued'
+  }
+}
+
+export function useAddTorrent() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (b: AddTorrentInput) => api<Torrent>('POST', '/api/torrents', b),
+    // Optimistic: the button flips to "Starting…" the instant it's pressed.
+    onMutate: (b) => {
+      if (b.mode === 'download' && b.guid) patchReleaseState(qc, { guid: b.guid }, { state: 'queued', progress: 0 })
+    },
+    onSuccess: (t, b) => {
+      if (b.guid)
+        patchReleaseState(qc, { guid: b.guid }, { state: stateFromTorrent(t), torrentId: t.id, progress: t.progress })
+      qc.setQueryData<Torrent[]>(qk.torrents, (l) => (l ? [t, ...l.filter((x) => x.id !== t.id)] : [t]))
+      qc.invalidateQueries({ queryKey: qk.home })
+    },
+    onError: (_e, b) => {
+      if (b.guid) patchReleaseState(qc, { guid: b.guid }, { state: 'none', progress: undefined })
+    },
+  })
+}
+
+function useTorrentAction(action: 'pause' | 'resume' | 'promote') {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => api<Torrent>('POST', `/api/torrents/${id}/${action}`),
+    onSuccess: (t) => {
+      qc.setQueryData<Torrent[]>(qk.torrents, (l) => l?.map((x) => (x.id === t.id ? t : x)))
+      qc.setQueryData(qk.torrent(t.id), t)
+      patchReleaseState(qc, { torrentId: t.id }, { state: stateFromTorrent(t), progress: t.progress })
+    },
+  })
+}
+export const usePauseTorrent = () => useTorrentAction('pause')
+export const useResumeTorrent = () => useTorrentAction('resume')
+export const usePromoteTorrent = () => useTorrentAction('promote')
+
+export function useDeleteTorrent() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, deleteFiles }: { id: number; deleteFiles: boolean }) =>
+      api<void>('DELETE', `/api/torrents/${id}?deleteFiles=${deleteFiles}`),
+    onSuccess: (_v, { id }) => {
+      qc.setQueryData<Torrent[]>(qk.torrents, (l) => l?.filter((x) => x.id !== id))
+      patchReleaseState(qc, { torrentId: id }, { state: 'none', torrentId: undefined, progress: undefined })
+      qc.invalidateQueries({ queryKey: qk.home })
+    },
+  })
+}
+
+export function useSelectFiles() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, selected }: { id: number; selected: number[] }) =>
+      api<Torrent>('PUT', `/api/torrents/${id}/files`, { selected }),
+    onSuccess: (t) => {
+      qc.setQueryData(qk.torrent(t.id), t)
+      qc.setQueryData<Torrent[]>(qk.torrents, (l) => l?.map((x) => (x.id === t.id ? t : x)))
+    },
+  })
+}
+
+export const usePlayback = (torrentId: number, fileIndex: number) =>
+  useQuery({
+    queryKey: ['playback', torrentId, fileIndex],
+    queryFn: () => api<Playback>('POST', `/api/torrents/${torrentId}/files/${fileIndex}/play`),
+    staleTime: Infinity,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    retry: 1,
+  })
+
+export const useSaveProgress = () =>
+  useMutation({
+    mutationFn: (b: { torrentId: number; fileIndex: number; positionSec: number; durationSec: number; imdbId?: string }) =>
+      api<void>('PUT', '/api/progress', b),
+  })
+
+/* ── Settings ────────────────────────────────────────────── */
+
+export const useProwlarr = () =>
+  useQuery({ queryKey: qk.prowlarr, queryFn: () => api<ProwlarrSettings>('GET', '/api/settings/prowlarr') })
+
+export const useTestProwlarr = () =>
+  useMutation({
+    mutationFn: (b: { url: string; apiKey?: string }) =>
+      api<ProwlarrTestResult>('POST', '/api/settings/prowlarr/test', b),
+  })
+
+export function useSaveProwlarr() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (b: { url: string; apiKey?: string }) =>
+      api<ProwlarrSettings & { indexers: Indexer[] }>('PUT', '/api/settings/prowlarr', b),
+    onSuccess: ({ indexers, ...s }) => {
+      qc.setQueryData(qk.prowlarr, s)
+      qc.setQueryData(qk.indexers, indexers)
+      qc.invalidateQueries({ queryKey: ['search'] })
+    },
+  })
+}
+
+export const useIndexers = (enabled = true) =>
+  useQuery({ queryKey: qk.indexers, queryFn: () => api<Indexer[]>('GET', '/api/indexers'), enabled })
+
+export function useSyncIndexers() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => api<Indexer[]>('POST', '/api/indexers/sync'),
+    onSuccess: (l) => qc.setQueryData(qk.indexers, l),
+  })
+}
+
+export function useIndexerSelection() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (excludedIds: number[]) => api<Indexer[]>('PUT', '/api/indexers/selection', { excludedIds }),
+    onMutate: (excludedIds) => {
+      qc.setQueryData<Indexer[]>(qk.indexers, (l) => l?.map((i) => ({ ...i, excluded: excludedIds.includes(i.id) })))
+    },
+    onSuccess: (l) => {
+      qc.setQueryData(qk.indexers, l)
+      qc.invalidateQueries({ queryKey: ['search'] })
+    },
+  })
+}
+
+export const useMetadataSettings = () =>
+  useQuery({ queryKey: qk.metadata, queryFn: () => api<MetadataSettings>('GET', '/api/settings/metadata') })
+
+export function useSaveMetadata() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (b: { tmdbKey?: string; traktClientId?: string }) =>
+      api<MetadataSettings>('PUT', '/api/settings/metadata', b),
+    onSuccess: (s) => {
+      qc.setQueryData(qk.metadata, s)
+      qc.invalidateQueries({ queryKey: qk.home })
+    },
+  })
+}
+
+/**
+ * The torrents list (live via SSE, polling as fallback) is the single source of
+ * truth for download state. Mirror it into every cached search/title result so
+ * each Download button tracks reality without its own subscription.
+ */
+export function useSyncReleaseStates() {
+  const qc = useQueryClient()
+  const { data } = useTorrents()
+  useEffect(() => {
+    if (!data) return
+    for (const t of data) {
+      patchReleaseState(qc, { torrentId: t.id, infoHash: t.infoHash }, { state: stateFromTorrent(t), torrentId: t.id, progress: t.progress })
+    }
+  }, [data, qc])
+}

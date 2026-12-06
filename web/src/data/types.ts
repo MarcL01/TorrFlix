@@ -1,0 +1,241 @@
+// UI-facing types mirroring the API contract (plan §6).
+// At integration time these are re-exported from the Orval-generated models.
+
+export type MetaType = 'movie' | 'series'
+
+export type ReleaseState =
+  | 'none'
+  | 'queued'
+  | 'downloading'
+  | 'paused'
+  | 'completed'
+  | 'playing'
+  | 'waiting_interface'
+  | 'error'
+
+export type TorrentStatus =
+  | 'resolving'
+  | 'fetching_metadata'
+  | 'queued'
+  | 'downloading'
+  | 'paused'
+  | 'waiting_interface'
+  | 'completed'
+  | 'error'
+  | 'removed'
+
+export interface User {
+  id: number
+  username: string
+}
+
+export interface SetupStatus {
+  needsSetup: boolean
+  authDisabled: boolean
+}
+
+export interface SystemInfo {
+  version: string
+  publicAddress: string
+  torrentInterface: { name: string; up: boolean; addresses: string[] } | null
+  downloadsDir: string
+  playsCacheMax: number
+  playsCacheUsed: number
+  ffmpeg: { available: boolean; version?: string }
+  authDisabled: boolean
+}
+
+export interface Quality {
+  resolution?: string
+  source?: string
+  codec?: string
+  hdr?: string
+  audio?: string
+  lowQuality: boolean
+}
+
+export interface Release {
+  guid: string
+  indexerId: number
+  indexer: string
+  title: string
+  size: number
+  seeders: number
+  leechers: number
+  publishDate: string
+  infoHash?: string
+  hasMagnet: boolean
+  quality: Quality
+  season?: number
+  episode?: number
+  isPack: boolean
+  state: ReleaseState
+  torrentId?: number
+  progress?: number
+}
+
+export interface TitleGroup {
+  key: string
+  imdbId?: string
+  type: MetaType
+  name: string
+  year?: number
+  poster?: string
+  background?: string
+  logo?: string
+  rating?: number
+  genres: string[]
+  description?: string
+  releases: Release[]
+}
+
+export interface SearchResult {
+  query: string
+  tookMs: number
+  titles: TitleGroup[]
+  unmatched: Release[]
+  indexerErrors: { indexer: string; error: string }[]
+}
+
+export interface MetaItem {
+  imdbId: string
+  type: MetaType
+  name: string
+  year?: number
+  poster?: string
+  background?: string
+  logo?: string
+  rating?: number
+  genres: string[]
+  description?: string
+  progress?: number
+  torrentId?: number
+  fileIndex?: number
+}
+
+export interface HomeRow {
+  id: string
+  title: string
+  kind: 'continue' | 'downloads' | 'catalog'
+  items: MetaItem[]
+}
+
+export interface HomeCatalog {
+  hero: MetaItem | null
+  rows: HomeRow[]
+}
+
+export interface Episode {
+  episode: number
+  name: string
+  overview?: string
+  thumbnail?: string
+  released?: string
+}
+
+export interface MetaDetail extends MetaItem {
+  runtime?: string
+  cast: string[]
+  director: string[]
+  trailers: { youtubeId: string }[]
+  seasons: { number: number; episodes: Episode[] }[]
+}
+
+export interface TorrentFile {
+  index: number
+  path: string
+  name: string
+  size: number
+  bytesCompleted: number
+  selected: boolean
+  isVideo: boolean
+  isSubtitle: boolean
+}
+
+export interface Torrent {
+  id: number
+  infoHash: string
+  name: string
+  mode: 'play' | 'download'
+  status: TorrentStatus
+  size: number
+  bytesCompleted: number
+  progress: number
+  downRate: number
+  peers: number
+  eta?: number
+  error?: string
+  imdbId?: string
+  metaType?: MetaType
+  poster?: string
+  background?: string
+  addedAt: string
+  completedAt?: string
+  files: TorrentFile[]
+}
+
+export interface Playback {
+  streamUrl: string
+  castUrl: string
+  m3uUrl: string
+  mime: string
+  browserPlayable: boolean
+  remuxUrl?: string
+  subtitles: { label: string; lang?: string; url: string }[]
+  resumeAt?: number
+  title: string
+  poster?: string
+  background?: string
+}
+
+export interface ProwlarrSettings {
+  url: string
+  apiKeySet: boolean
+  connected: boolean
+  version?: string
+  lastError?: string
+}
+
+export interface ProwlarrTestResult {
+  ok: boolean
+  version?: string
+  appName?: string
+  error?: string
+  indexerCount?: number
+}
+
+export interface Indexer {
+  id: number
+  prowlarrId: number
+  name: string
+  protocol: string
+  privacy: 'public' | 'semiPrivate' | 'private' | string
+  enabledInProwlarr: boolean
+  supportsSearch: boolean
+  searchable: boolean
+  excluded: boolean
+}
+
+export interface MetadataSettings {
+  tmdbKeySet: boolean
+  traktClientIdSet: boolean
+}
+
+export interface AddTorrentInput {
+  guid?: string
+  indexerId?: number
+  magnet?: string
+  mode: 'play' | 'download'
+  imdbId?: string
+  type?: MetaType
+  season?: number
+  episode?: number
+  title?: string
+}
+
+export interface ApiProblem {
+  status: number
+  type?: string
+  title?: string
+  detail?: string
+}

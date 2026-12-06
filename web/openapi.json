@@ -1,0 +1,3155 @@
+{
+  "components": {
+    "schemas": {
+      "AddTorrentInput": {
+        "additionalProperties": false,
+        "properties": {
+          "episode": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "guid": {
+            "type": "string"
+          },
+          "imdbId": {
+            "type": "string"
+          },
+          "indexerId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "magnet": {
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "play",
+              "download"
+            ],
+            "type": "string"
+          },
+          "season": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "movie",
+              "series"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "type": "object"
+      },
+      "CatalogRow": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MetaItem"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "continue",
+              "downloads",
+              "catalog"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "kind",
+          "items"
+        ],
+        "type": "object"
+      },
+      "Credentials": {
+        "additionalProperties": false,
+        "properties": {
+          "password": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "username": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "password"
+        ],
+        "type": "object"
+      },
+      "Episode": {
+        "additionalProperties": false,
+        "properties": {
+          "episode": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "overview": {
+            "type": "string"
+          },
+          "released": {
+            "type": "string"
+          },
+          "thumbnail": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "episode",
+          "name"
+        ],
+        "type": "object"
+      },
+      "ErrorDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "location": {
+            "description": "Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id'",
+            "type": "string"
+          },
+          "message": {
+            "description": "Error message text",
+            "type": "string"
+          },
+          "value": {
+            "description": "The value at the given location"
+          }
+        },
+        "type": "object"
+      },
+      "ErrorModel": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "description": "A human-readable explanation specific to this occurrence of the problem.",
+            "examples": [
+              "Property foo is required but is missing."
+            ],
+            "type": "string"
+          },
+          "errors": {
+            "description": "Optional list of individual error details",
+            "items": {
+              "$ref": "#/components/schemas/ErrorDetail"
+            },
+            "type": "array"
+          },
+          "instance": {
+            "description": "A URI reference that identifies the specific occurrence of the problem.",
+            "examples": [
+              "https://example.com/error-log/abc123"
+            ],
+            "format": "uri",
+            "type": "string"
+          },
+          "status": {
+            "description": "HTTP status code",
+            "examples": [
+              400
+            ],
+            "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "description": "A short, human-readable summary of the problem type. This value should not change between occurrences of the error.",
+            "examples": [
+              "Bad Request"
+            ],
+            "type": "string"
+          },
+          "type": {
+            "default": "about:blank",
+            "description": "A URI reference to human-readable documentation for the error.",
+            "examples": [
+              "https://example.com/errors/example"
+            ],
+            "format": "uri",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "FFmpegInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "available"
+        ],
+        "type": "object"
+      },
+      "FileSelection": {
+        "additionalProperties": false,
+        "properties": {
+          "selected": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "selected"
+        ],
+        "type": "object"
+      },
+      "FileStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "bufferedBytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "downRate": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "peers": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "ready": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ready",
+          "bufferedBytes",
+          "downRate",
+          "peers"
+        ],
+        "type": "object"
+      },
+      "Health": {
+        "additionalProperties": false,
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "version"
+        ],
+        "type": "object"
+      },
+      "HomeCatalog": {
+        "additionalProperties": false,
+        "properties": {
+          "hero": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MetaItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogRow"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "hero",
+          "rows"
+        ],
+        "type": "object"
+      },
+      "Indexer": {
+        "additionalProperties": false,
+        "properties": {
+          "enabledInProwlarr": {
+            "type": "boolean"
+          },
+          "excluded": {
+            "type": "boolean"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "privacy": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "prowlarrId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "searchable": {
+            "type": "boolean"
+          },
+          "supportsSearch": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "prowlarrId",
+          "name",
+          "protocol",
+          "privacy",
+          "enabledInProwlarr",
+          "supportsSearch",
+          "searchable",
+          "excluded"
+        ],
+        "type": "object"
+      },
+      "IndexerError": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "indexer": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "indexer",
+          "error"
+        ],
+        "type": "object"
+      },
+      "IndexerSelection": {
+        "additionalProperties": false,
+        "properties": {
+          "excludedIds": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "excludedIds"
+        ],
+        "type": "object"
+      },
+      "IndexersSyncedEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "type": "object"
+      },
+      "InterfaceInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "addresses": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "up": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "up",
+          "addresses"
+        ],
+        "type": "object"
+      },
+      "InterfaceStatusEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "up": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "up"
+        ],
+        "type": "object"
+      },
+      "MetaDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "background": {
+            "type": "string"
+          },
+          "cast": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "description": {
+            "type": "string"
+          },
+          "director": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "fileIndex": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "genres": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "imdbId": {
+            "type": "string"
+          },
+          "logo": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "poster": {
+            "type": "string"
+          },
+          "progress": {
+            "format": "double",
+            "type": "number"
+          },
+          "rating": {
+            "format": "double",
+            "type": "number"
+          },
+          "runtime": {
+            "type": "string"
+          },
+          "seasons": {
+            "items": {
+              "$ref": "#/components/schemas/Season"
+            },
+            "type": "array"
+          },
+          "torrentId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "trailers": {
+            "items": {
+              "$ref": "#/components/schemas/Trailer"
+            },
+            "type": "array"
+          },
+          "type": {
+            "enum": [
+              "movie",
+              "series"
+            ],
+            "type": "string"
+          },
+          "year": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cast",
+          "director",
+          "trailers",
+          "seasons",
+          "imdbId",
+          "type",
+          "name",
+          "genres"
+        ],
+        "type": "object"
+      },
+      "MetaItem": {
+        "additionalProperties": false,
+        "properties": {
+          "background": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "fileIndex": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "genres": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "imdbId": {
+            "type": "string"
+          },
+          "logo": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "poster": {
+            "type": "string"
+          },
+          "progress": {
+            "format": "double",
+            "type": "number"
+          },
+          "rating": {
+            "format": "double",
+            "type": "number"
+          },
+          "torrentId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "type": {
+            "enum": [
+              "movie",
+              "series"
+            ],
+            "type": "string"
+          },
+          "year": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "imdbId",
+          "type",
+          "name",
+          "genres"
+        ],
+        "type": "object"
+      },
+      "MetadataSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "tmdbKeySet": {
+            "type": "boolean"
+          },
+          "traktClientIdSet": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "tmdbKeySet",
+          "traktClientIdSet"
+        ],
+        "type": "object"
+      },
+      "MetadataSettingsInput": {
+        "additionalProperties": false,
+        "properties": {
+          "tmdbKey": {
+            "description": "Empty string clears; omit to keep.",
+            "type": "string"
+          },
+          "traktClientId": {
+            "description": "Empty string clears; omit to keep.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Playback": {
+        "additionalProperties": false,
+        "properties": {
+          "background": {
+            "type": "string"
+          },
+          "browserPlayable": {
+            "type": "boolean"
+          },
+          "castUrl": {
+            "type": "string"
+          },
+          "m3uUrl": {
+            "type": "string"
+          },
+          "mime": {
+            "type": "string"
+          },
+          "poster": {
+            "type": "string"
+          },
+          "remuxUrl": {
+            "type": "string"
+          },
+          "resumeAt": {
+            "format": "double",
+            "type": "number"
+          },
+          "streamUrl": {
+            "type": "string"
+          },
+          "subtitles": {
+            "items": {
+              "$ref": "#/components/schemas/Subtitle"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "streamUrl",
+          "castUrl",
+          "m3uUrl",
+          "mime",
+          "browserPlayable",
+          "subtitles",
+          "title"
+        ],
+        "type": "object"
+      },
+      "ProgressInput": {
+        "additionalProperties": false,
+        "properties": {
+          "durationSec": {
+            "format": "double",
+            "type": "number"
+          },
+          "fileIndex": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "imdbId": {
+            "type": "string"
+          },
+          "positionSec": {
+            "format": "double",
+            "type": "number"
+          },
+          "torrentId": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "torrentId",
+          "fileIndex",
+          "positionSec",
+          "durationSec"
+        ],
+        "type": "object"
+      },
+      "ProwlarrInput": {
+        "additionalProperties": false,
+        "properties": {
+          "apiKey": {
+            "description": "Omit to keep the stored key.",
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
+      },
+      "ProwlarrSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "apiKeySet": {
+            "type": "boolean"
+          },
+          "connected": {
+            "type": "boolean"
+          },
+          "lastError": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "apiKeySet",
+          "connected"
+        ],
+        "type": "object"
+      },
+      "ProwlarrSettingsSaved": {
+        "additionalProperties": false,
+        "properties": {
+          "apiKeySet": {
+            "type": "boolean"
+          },
+          "connected": {
+            "type": "boolean"
+          },
+          "indexers": {
+            "items": {
+              "$ref": "#/components/schemas/Indexer"
+            },
+            "type": "array"
+          },
+          "lastError": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "indexers",
+          "url",
+          "apiKeySet",
+          "connected"
+        ],
+        "type": "object"
+      },
+      "ProwlarrTestResult": {
+        "additionalProperties": false,
+        "properties": {
+          "appName": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "indexerCount": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "type": "object"
+      },
+      "Quality": {
+        "additionalProperties": false,
+        "properties": {
+          "audio": {
+            "type": "string"
+          },
+          "codec": {
+            "type": "string"
+          },
+          "hdr": {
+            "type": "string"
+          },
+          "lowQuality": {
+            "type": "boolean"
+          },
+          "resolution": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "lowQuality"
+        ],
+        "type": "object"
+      },
+      "Release": {
+        "additionalProperties": false,
+        "properties": {
+          "episode": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "guid": {
+            "type": "string"
+          },
+          "hasMagnet": {
+            "type": "boolean"
+          },
+          "indexer": {
+            "type": "string"
+          },
+          "indexerId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "infoHash": {
+            "type": "string"
+          },
+          "isPack": {
+            "type": "boolean"
+          },
+          "leechers": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "progress": {
+            "format": "double",
+            "type": "number"
+          },
+          "publishDate": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "quality": {
+            "$ref": "#/components/schemas/Quality"
+          },
+          "season": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "seeders": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "size": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "none",
+              "queued",
+              "downloading",
+              "paused",
+              "completed",
+              "playing",
+              "waiting_interface",
+              "error"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "torrentId": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "guid",
+          "indexerId",
+          "indexer",
+          "title",
+          "size",
+          "seeders",
+          "leechers",
+          "hasMagnet",
+          "quality",
+          "isPack",
+          "state"
+        ],
+        "type": "object"
+      },
+      "SearchResult": {
+        "additionalProperties": false,
+        "properties": {
+          "indexerErrors": {
+            "items": {
+              "$ref": "#/components/schemas/IndexerError"
+            },
+            "type": "array"
+          },
+          "query": {
+            "type": "string"
+          },
+          "titles": {
+            "items": {
+              "$ref": "#/components/schemas/TitleGroup"
+            },
+            "type": "array"
+          },
+          "tookMs": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "unmatched": {
+            "items": {
+              "$ref": "#/components/schemas/Release"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "query",
+          "tookMs",
+          "titles",
+          "unmatched",
+          "indexerErrors"
+        ],
+        "type": "object"
+      },
+      "Season": {
+        "additionalProperties": false,
+        "properties": {
+          "episodes": {
+            "items": {
+              "$ref": "#/components/schemas/Episode"
+            },
+            "type": "array"
+          },
+          "number": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "number",
+          "episodes"
+        ],
+        "type": "object"
+      },
+      "SetupStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "authDisabled": {
+            "type": "boolean"
+          },
+          "needsSetup": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "needsSetup",
+          "authDisabled"
+        ],
+        "type": "object"
+      },
+      "Subtitle": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "lang": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "url"
+        ],
+        "type": "object"
+      },
+      "SystemInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "authDisabled": {
+            "type": "boolean"
+          },
+          "downloadsDir": {
+            "type": "string"
+          },
+          "ffmpeg": {
+            "$ref": "#/components/schemas/FFmpegInfo"
+          },
+          "playsCacheMax": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "playsCacheUsed": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "publicAddress": {
+            "type": "string"
+          },
+          "torrentInterface": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InterfaceInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "publicAddress",
+          "torrentInterface",
+          "downloadsDir",
+          "playsCacheMax",
+          "playsCacheUsed",
+          "ffmpeg",
+          "authDisabled"
+        ],
+        "type": "object"
+      },
+      "TitleGroup": {
+        "additionalProperties": false,
+        "properties": {
+          "background": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "genres": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "imdbId": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "logo": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "poster": {
+            "type": "string"
+          },
+          "rating": {
+            "format": "double",
+            "type": "number"
+          },
+          "releases": {
+            "items": {
+              "$ref": "#/components/schemas/Release"
+            },
+            "type": "array"
+          },
+          "type": {
+            "enum": [
+              "movie",
+              "series"
+            ],
+            "type": "string"
+          },
+          "year": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "type",
+          "name",
+          "genres",
+          "releases"
+        ],
+        "type": "object"
+      },
+      "Torrent": {
+        "additionalProperties": false,
+        "properties": {
+          "addedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "background": {
+            "type": "string"
+          },
+          "bytesCompleted": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "completedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "downRate": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "eta": {
+            "description": "Seconds remaining.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/TorrentFile"
+            },
+            "type": "array"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "imdbId": {
+            "type": "string"
+          },
+          "infoHash": {
+            "type": "string"
+          },
+          "metaType": {
+            "enum": [
+              "movie",
+              "series"
+            ],
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "play",
+              "download"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "peers": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "poster": {
+            "type": "string"
+          },
+          "progress": {
+            "format": "double",
+            "type": "number"
+          },
+          "size": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "resolving",
+              "fetching_metadata",
+              "queued",
+              "downloading",
+              "paused",
+              "waiting_interface",
+              "completed",
+              "error",
+              "removed"
+            ],
+            "type": "string"
+          },
+          "uploaded": {
+            "description": "Bytes uploaded to peers; always 0 (TorrFlix never seeds).",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "infoHash",
+          "name",
+          "mode",
+          "status",
+          "size",
+          "bytesCompleted",
+          "progress",
+          "downRate",
+          "peers",
+          "addedAt",
+          "uploaded",
+          "files"
+        ],
+        "type": "object"
+      },
+      "TorrentAdded": {
+        "additionalProperties": false,
+        "properties": {
+          "addedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "background": {
+            "type": "string"
+          },
+          "bytesCompleted": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "completedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "downRate": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "eta": {
+            "description": "Seconds remaining.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/TorrentFile"
+            },
+            "type": "array"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "imdbId": {
+            "type": "string"
+          },
+          "infoHash": {
+            "type": "string"
+          },
+          "metaType": {
+            "enum": [
+              "movie",
+              "series"
+            ],
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "play",
+              "download"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "peers": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "poster": {
+            "type": "string"
+          },
+          "progress": {
+            "format": "double",
+            "type": "number"
+          },
+          "size": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "resolving",
+              "fetching_metadata",
+              "queued",
+              "downloading",
+              "paused",
+              "waiting_interface",
+              "completed",
+              "error",
+              "removed"
+            ],
+            "type": "string"
+          },
+          "uploaded": {
+            "description": "Bytes uploaded to peers; always 0 (TorrFlix never seeds).",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "infoHash",
+          "name",
+          "mode",
+          "status",
+          "size",
+          "bytesCompleted",
+          "progress",
+          "downRate",
+          "peers",
+          "addedAt",
+          "uploaded",
+          "files"
+        ],
+        "type": "object"
+      },
+      "TorrentFile": {
+        "additionalProperties": false,
+        "properties": {
+          "bytesCompleted": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "index": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "isSubtitle": {
+            "type": "boolean"
+          },
+          "isVideo": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "selected": {
+            "type": "boolean"
+          },
+          "size": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "index",
+          "path",
+          "name",
+          "size",
+          "bytesCompleted",
+          "selected",
+          "isVideo",
+          "isSubtitle"
+        ],
+        "type": "object"
+      },
+      "TorrentProgressEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "bytesCompleted": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "downRate": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "eta": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "peers": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "progress": {
+            "format": "double",
+            "type": "number"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "bytesCompleted",
+          "progress",
+          "downRate",
+          "peers",
+          "status"
+        ],
+        "type": "object"
+      },
+      "TorrentRemovedEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "TorrentUpdated": {
+        "additionalProperties": false,
+        "properties": {
+          "addedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "background": {
+            "type": "string"
+          },
+          "bytesCompleted": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "completedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "downRate": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "eta": {
+            "description": "Seconds remaining.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/TorrentFile"
+            },
+            "type": "array"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "imdbId": {
+            "type": "string"
+          },
+          "infoHash": {
+            "type": "string"
+          },
+          "metaType": {
+            "enum": [
+              "movie",
+              "series"
+            ],
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "play",
+              "download"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "peers": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "poster": {
+            "type": "string"
+          },
+          "progress": {
+            "format": "double",
+            "type": "number"
+          },
+          "size": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "resolving",
+              "fetching_metadata",
+              "queued",
+              "downloading",
+              "paused",
+              "waiting_interface",
+              "completed",
+              "error",
+              "removed"
+            ],
+            "type": "string"
+          },
+          "uploaded": {
+            "description": "Bytes uploaded to peers; always 0 (TorrFlix never seeds).",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "infoHash",
+          "name",
+          "mode",
+          "status",
+          "size",
+          "bytesCompleted",
+          "progress",
+          "downRate",
+          "peers",
+          "addedAt",
+          "uploaded",
+          "files"
+        ],
+        "type": "object"
+      },
+      "Trailer": {
+        "additionalProperties": false,
+        "properties": {
+          "youtubeId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "youtubeId"
+        ],
+        "type": "object"
+      },
+      "User": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "lastLoginAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "username",
+          "createdAt"
+        ],
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "TorrFlix: self-hosted torrent streaming. Search is Prowlarr-only; torrents are never seeded.",
+    "title": "TorrFlix API",
+    "version": "dev"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/auth/login": {
+      "post": {
+        "operationId": "login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Credentials"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Log in",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "operationId": "logout",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "torrflix_session",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Log out",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/me": {
+      "get": {
+        "operationId": "get-me",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Current user",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/catalog/home": {
+      "get": {
+        "operationId": "get-home-catalog",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeCatalog"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Home page rows",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/events": {
+      "get": {
+        "operationId": "stream-events",
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "description": "Each oneOf object in the array represents one possible Server Sent Events (SSE) message, serialized as UTF-8 text according to the SSE specification.",
+                  "items": {
+                    "oneOf": [
+                      {
+                        "properties": {
+                          "data": {
+                            "$ref": "#/components/schemas/IndexersSyncedEvent"
+                          },
+                          "event": {
+                            "const": "indexers.synced",
+                            "description": "The event name.",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "The event ID.",
+                            "oneOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "retry": {
+                            "description": "The retry time in milliseconds.",
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "data",
+                          "event"
+                        ],
+                        "title": "Event indexers.synced",
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "data": {
+                            "$ref": "#/components/schemas/InterfaceStatusEvent"
+                          },
+                          "event": {
+                            "const": "interface.status",
+                            "description": "The event name.",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "The event ID.",
+                            "oneOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "retry": {
+                            "description": "The retry time in milliseconds.",
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "data",
+                          "event"
+                        ],
+                        "title": "Event interface.status",
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "data": {
+                            "$ref": "#/components/schemas/TorrentAdded"
+                          },
+                          "event": {
+                            "const": "torrent.added",
+                            "description": "The event name.",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "The event ID.",
+                            "oneOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "retry": {
+                            "description": "The retry time in milliseconds.",
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "data",
+                          "event"
+                        ],
+                        "title": "Event torrent.added",
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "data": {
+                            "$ref": "#/components/schemas/TorrentProgressEvent"
+                          },
+                          "event": {
+                            "const": "torrent.progress",
+                            "description": "The event name.",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "The event ID.",
+                            "oneOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "retry": {
+                            "description": "The retry time in milliseconds.",
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "data",
+                          "event"
+                        ],
+                        "title": "Event torrent.progress",
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "data": {
+                            "$ref": "#/components/schemas/TorrentRemovedEvent"
+                          },
+                          "event": {
+                            "const": "torrent.removed",
+                            "description": "The event name.",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "The event ID.",
+                            "oneOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "retry": {
+                            "description": "The retry time in milliseconds.",
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "data",
+                          "event"
+                        ],
+                        "title": "Event torrent.removed",
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "data": {
+                            "$ref": "#/components/schemas/TorrentUpdated"
+                          },
+                          "event": {
+                            "const": "torrent.updated",
+                            "description": "The event name.",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "The event ID.",
+                            "oneOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "retry": {
+                            "description": "The retry time in milliseconds.",
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "data",
+                          "event"
+                        ],
+                        "title": "Event torrent.updated",
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "title": "Server Sent Events",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Server-sent events",
+        "tags": [
+          "events"
+        ]
+      }
+    },
+    "/api/health": {
+      "get": {
+        "operationId": "get-health",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Liveness probe",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/indexers": {
+      "get": {
+        "operationId": "list-indexers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Indexer"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List synced indexers",
+        "tags": [
+          "indexers"
+        ]
+      }
+    },
+    "/api/indexers/selection": {
+      "put": {
+        "operationId": "save-indexer-selection",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IndexerSelection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Indexer"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set excluded indexers",
+        "tags": [
+          "indexers"
+        ]
+      }
+    },
+    "/api/indexers/sync": {
+      "post": {
+        "operationId": "sync-indexers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Indexer"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Sync indexers from Prowlarr",
+        "tags": [
+          "indexers"
+        ]
+      }
+    },
+    "/api/meta/{type}/{imdbId}": {
+      "get": {
+        "operationId": "get-meta",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "enum": [
+                "movie",
+                "series"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "imdbId",
+            "required": true,
+            "schema": {
+              "pattern": "^tt[0-9]+$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetaDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Title details",
+        "tags": [
+          "meta"
+        ]
+      }
+    },
+    "/api/meta/{type}/{imdbId}/releases": {
+      "get": {
+        "operationId": "get-meta-releases",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "enum": [
+                "movie",
+                "series"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "imdbId",
+            "required": true,
+            "schema": {
+              "pattern": "^tt[0-9]+$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "0 or omitted = unset.",
+            "explode": false,
+            "in": "query",
+            "name": "season",
+            "schema": {
+              "description": "0 or omitted = unset.",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "0 or omitted = unset.",
+            "explode": false,
+            "in": "query",
+            "name": "episode",
+            "schema": {
+              "description": "0 or omitted = unset.",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Releases scoped to a title",
+        "tags": [
+          "meta"
+        ]
+      }
+    },
+    "/api/progress": {
+      "put": {
+        "operationId": "save-progress",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProgressInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Save watch progress",
+        "tags": [
+          "progress"
+        ]
+      }
+    },
+    "/api/progress/{torrentId}/{fileIndex}": {
+      "delete": {
+        "operationId": "delete-progress",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "torrentId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "fileIndex",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Clear watch progress",
+        "tags": [
+          "progress"
+        ]
+      }
+    },
+    "/api/search": {
+      "get": {
+        "operationId": "search",
+        "parameters": [
+          {
+            "description": "Search text.",
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "description": "Search text.",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "type",
+            "schema": {
+              "default": "all",
+              "enum": [
+                "all",
+                "movie",
+                "series"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Explicit Prowlarr indexer ids (subset).",
+            "explode": false,
+            "in": "query",
+            "name": "indexerIds",
+            "schema": {
+              "description": "Explicit Prowlarr indexer ids (subset).",
+              "items": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Search releases grouped by title",
+        "tags": [
+          "search"
+        ]
+      }
+    },
+    "/api/settings/metadata": {
+      "get": {
+        "operationId": "get-metadata-settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetadataSettings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Metadata provider keys (set flags only)",
+        "tags": [
+          "settings"
+        ]
+      },
+      "put": {
+        "operationId": "save-metadata-settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MetadataSettingsInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetadataSettings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Save metadata provider keys",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/settings/prowlarr": {
+      "get": {
+        "operationId": "get-prowlarr-settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProwlarrSettings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Prowlarr connection",
+        "tags": [
+          "settings"
+        ]
+      },
+      "put": {
+        "operationId": "save-prowlarr-settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProwlarrInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProwlarrSettingsSaved"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Validate, save and sync Prowlarr",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/settings/prowlarr/test": {
+      "post": {
+        "operationId": "test-prowlarr",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProwlarrInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProwlarrTestResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Test a Prowlarr connection",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/setup": {
+      "get": {
+        "operationId": "get-setup",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "First-run setup state",
+        "tags": [
+          "setup"
+        ]
+      },
+      "post": {
+        "operationId": "complete-setup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Credentials"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Create the admin account (only while no user exists)",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/system": {
+      "get": {
+        "operationId": "get-system",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemInfo"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Server information",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/torrents": {
+      "get": {
+        "operationId": "list-torrents",
+        "parameters": [
+          {
+            "description": "Filter by mode.",
+            "explode": false,
+            "in": "query",
+            "name": "mode",
+            "schema": {
+              "description": "Filter by mode.",
+              "enum": [
+                "play",
+                "download"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Torrent"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List torrents",
+        "tags": [
+          "torrents"
+        ]
+      },
+      "post": {
+        "operationId": "add-torrent",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddTorrentInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Torrent"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Add a torrent (idempotent by info hash)",
+        "tags": [
+          "torrents"
+        ]
+      }
+    },
+    "/api/torrents/{id}": {
+      "delete": {
+        "operationId": "delete-torrent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "deleteFiles",
+            "schema": {
+              "default": true,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Remove a torrent",
+        "tags": [
+          "torrents"
+        ]
+      },
+      "get": {
+        "operationId": "get-torrent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Torrent"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Torrent with files",
+        "tags": [
+          "torrents"
+        ]
+      }
+    },
+    "/api/torrents/{id}/files": {
+      "put": {
+        "operationId": "set-torrent-files",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileSelection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Torrent"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Select files to download",
+        "tags": [
+          "torrents"
+        ]
+      }
+    },
+    "/api/torrents/{id}/files/{index}/play": {
+      "post": {
+        "operationId": "play-file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Playback"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Start playback of a file",
+        "tags": [
+          "playback"
+        ]
+      }
+    },
+    "/api/torrents/{id}/files/{index}/status": {
+      "get": {
+        "operationId": "get-file-status",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Buffering status",
+        "tags": [
+          "playback"
+        ]
+      }
+    },
+    "/api/torrents/{id}/pause": {
+      "post": {
+        "operationId": "pause-torrent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Pause",
+        "tags": [
+          "torrents"
+        ]
+      }
+    },
+    "/api/torrents/{id}/promote": {
+      "post": {
+        "operationId": "promote-torrent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Torrent"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Promote a play to a download",
+        "tags": [
+          "torrents"
+        ]
+      }
+    },
+    "/api/torrents/{id}/resume": {
+      "post": {
+        "operationId": "resume-torrent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Resume",
+        "tags": [
+          "torrents"
+        ]
+      }
+    }
+  }
+}

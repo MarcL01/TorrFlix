@@ -1,0 +1,362 @@
+package stream
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/torrflix/torrflix/ent"
+	enttorrent "github.com/torrflix/torrflix/ent/torrent"
+	entuser "github.com/torrflix/torrflix/ent/user"
+	entwatch "github.com/torrflix/torrflix/ent/watchprogress"
+	"github.com/torrflix/torrflix/internal/dto"
+	"github.com/torrflix/torrflix/internal/engine"
+	"github.com/torrflix/torrflix/internal/media"
+	"github.com/torrflix/torrflix/internal/release"
+)
+
+// TokenTTL is the lifetime of signed cast / external-player URLs.
+const TokenTTL = 12 * time.Hour
+
+func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
+
+// Handler serves /stream, /s, /m3u and /sub.
+type Handler struct {
+	Eng    *engine.Engine
+	DB     *ent.Client
+	Signer *Signer
+	FFmpeg *FFmpeg
+	Log    *slog.Logger
+	// LocalBase is the loopback base URL (http://127.0.0.1:8080) used for ffprobe.
+	LocalBase string
+}
+
+// Register attaches the raw routes.
+func (h *Handler) Register(mux *http.ServeMux) {
+	mux.HandleFunc("GET /stream/{tid}/{idx}/{name}", h.streamCookie)
+	mux.HandleFunc("GET /s/{token}/{name}", h.streamSigned)
+	mux.HandleFunc("GET /m3u/{file}", h.m3u)
+	mux.HandleFunc("GET /sub/{token}/{file}", h.subtitle)
+}
+
+func (h *Handler) streamCookie(w http.ResponseWriter, r *http.Request) {
+	tid, err1 := strconv.Atoi(r.PathValue("tid"))
+	idx, err2 := strconv.Atoi(r.PathValue("idx"))
+	if err1 != nil || err2 != nil {
+		http.NotFound(w, r)
+		return
+	}
+	if r.PathValue("name") == "remux.mp4" {
+		h.remux(w, r, tid, idx)
+		return
+	}
+	h.serve(w, r, tid, idx)
+}
+
+func (h *Handler) streamSigned(w http.ResponseWriter, r *http.Request) {
+	c, err := h.Signer.Verify(r.PathValue("token"))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
+	if r.PathValue("name") == "remux.mp4" {
+		h.remux(w, r, c.TorrentID, c.FileIndex)
+		return
+	}
+	h.serve(w, r, c.TorrentID, c.FileIndex)
+}
+
+func (h *Handler) serve(w http.ResponseWriter, r *http.Request, tid, idx int) {
+	m, err := h.Eng.OpenFile(r.Context(), tid, idx)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	defer m.Close()
+	if sc, ok := m.ReadSeekCloser.(interface{ SetContext(context.Context) }); ok {
+		sc.SetContext(r.Context())
+	}
+	w.Header().Set("Content-Type", m.Mime)
+	w.Header().Set("Accept-Ranges", "bytes")
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename*=UTF-8''%s", url.PathEscape(m.Name)))
+	http.ServeContent(w, r, m.Name, m.ModTime, m.ReadSeekCloser)
+}
+
+func (h *Handler) fail(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, engine.ErrNotFound), errors.Is(err, engine.ErrBadFile):
+		http.Error(w, "not found", http.StatusNotFound)
+	case errors.Is(err, engine.ErrSuspended):
+		http.Error(w, "torrent interface is down", http.StatusServiceUnavailable)
+	default:
+		h.Log.Warn("stream", "err", err)
+		http.Error(w, err.Error(), http.StatusBadGateway)
+	}
+}
+
+// remux streams a fragmented-MP4 remux (video copied, audio -> AAC) through ffmpeg.
+func (h *Handler) remux(w http.ResponseWriter, r *http.Request, tid, idx int) {
+	if h.FFmpeg == nil || !h.FFmpeg.Available {
+		http.Error(w, "ffmpeg is not available on this server", http.StatusNotImplemented)
+		return
+	}
+	m, err := h.Eng.OpenFile(r.Context(), tid, idx)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	defer m.Close()
+	if sc, ok := m.ReadSeekCloser.(interface{ SetContext(context.Context) }); ok {
+		sc.SetContext(r.Context())
+	}
+	cmd := exec.CommandContext(r.Context(), h.FFmpeg.Path, RemuxArgs(r.URL.Query().Get("audio") != "copy")...)
+	cmd.Stdin = io.NewSectionReader(readerAt{m}, 0, m.Size)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		http.Error(w, err.Error(), 500)
+		return
+	}
+	if err := cmd.Start(); err != nil {
+		http.Error(w, err.Error(), 500)
+		return
+	}
+	w.Header().Set("Content-Type", "video/mp4")
+	w.Header().Set("Cache-Control", "no-store")
+	fl, _ := w.(http.Flusher)
+	buf := make([]byte, 64<<10)
+	for {
+		n, rerr := stdout.Read(buf)
+		if n > 0 {
+			if _, werr := w.Write(buf[:n]); werr != nil {
+				break
+			}
+			if fl != nil {
+				fl.Flush()
+			}
+		}
+		if rerr != nil {
+			break
+		}
+	}
+	_ = cmd.Wait()
+}
+
+// readerAt adapts a sequential ReadSeeker to ReaderAt for io.SectionReader.
+type readerAt struct{ m *engine.Media }
+
+func (r readerAt) ReadAt(p []byte, off int64) (int, error) {
+	if _, err := r.m.Seek(off, io.SeekStart); err != nil {
+		return 0, err
+	}
+	return io.ReadFull(r.m, p)
+}
+
+// m3u serves an EXTM3U playlist for one signed file.
+func (h *Handler) m3u(w http.ResponseWriter, r *http.Request) {
+	token := strings.TrimSuffix(r.PathValue("file"), ".m3u")
+	c, err := h.Signer.Verify(token)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
+	v, err := h.Eng.View(r.Context(), c.TorrentID)
+	if err != nil || c.FileIndex >= len(v.Files) {
+		http.NotFound(w, r)
+		return
+	}
+	var f dto.TorrentFile
+	for _, x := range v.Files {
+		if x.Index == c.FileIndex {
+			f = x
+		}
+	}
+	title := h.title(r.Context(), c.TorrentID, v.Name)
+	w.Header().Set("Content-Type", "audio/x-mpegurl")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.m3u"`, safeName(title)))
+	fmt.Fprintf(w, "#EXTM3U\n#EXTINF:-1,%s\n%s/s/%s/%s\n", strings.ReplaceAll(title, "\n", " "), origin(r), token, url.PathEscape(f.Name))
+}
+
+// Origin is overridden by the API layer's trusted-proxy aware derivation via context.
+type originKey struct{}
+
+// WithOrigin stores the externally visible origin for m3u URL generation.
+func WithOrigin(ctx context.Context, o string) context.Context {
+	return context.WithValue(ctx, originKey{}, o)
+}
+
+var originFn = func(r *http.Request) string {
+	if o, ok := r.Context().Value(originKey{}).(string); ok && o != "" {
+		return o
+	}
+	sch := "http"
+	if r.TLS != nil {
+		sch = "https"
+	}
+	return sch + "://" + r.Host
+}
+
+func origin(r *http.Request) string { return strings.TrimRight(originFn(r), "/") }
+
+func safeName(s string) string {
+	return strings.Map(func(r rune) rune {
+		if strings.ContainsRune(`\/:*?"<>|`, r) || r < 32 {
+			return '_'
+		}
+		return r
+	}, s)
+}
+
+func (h *Handler) title(ctx context.Context, tid int, fallback string) string {
+	row, err := h.DB.Torrent.Get(ctx, tid)
+	if err != nil {
+		return fallback
+	}
+	return TitleOf(row)
+}
+
+// TitleOf builds a display title for a torrent.
+func TitleOf(row *ent.Torrent) string {
+	t := row.SourceTitle
+	if t == "" {
+		t = row.Name
+	}
+	if row.MetaType != nil && *row.MetaType == "series" && row.Season != nil && row.Episode != nil {
+		return fmt.Sprintf("%s S%02dE%02d", release.Parse(t).Title, *row.Season, *row.Episode)
+	}
+	return t
+}
+
+// subtitle serves WebVTT converted from a subtitle file of the token's torrent.
+func (h *Handler) subtitle(w http.ResponseWriter, r *http.Request) {
+	c, err := h.Signer.Verify(r.PathValue("token"))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
+	idx, err := strconv.Atoi(strings.TrimSuffix(r.PathValue("file"), ".vtt"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	v, err := h.Eng.View(r.Context(), c.TorrentID)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	var f *dto.TorrentFile
+	for i := range v.Files {
+		if v.Files[i].Index == idx && v.Files[i].IsSubtitle {
+			f = &v.Files[i]
+		}
+	}
+	if f == nil || f.Size > 8<<20 {
+		http.NotFound(w, r)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	if err := h.Eng.Play(ctx, c.TorrentID, idx); err != nil {
+		h.fail(w, err)
+		return
+	}
+	m, err := h.Eng.OpenFile(ctx, c.TorrentID, idx)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	defer m.Close()
+	if sc, ok := m.ReadSeekCloser.(interface{ SetContext(context.Context) }); ok {
+		sc.SetContext(ctx)
+	}
+	data, err := io.ReadAll(io.LimitReader(m, 8<<20))
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/vtt; charset=utf-8")
+	w.Header().Set("Cache-Control", "private, max-age=3600")
+	_, _ = w.Write(ToVTT(media.Ext(f.Name), data))
+}
+
+// ---- playback description ----------------------------------------------
+
+// Playback builds the Playback DTO for a file. base is the externally visible origin.
+func (h *Handler) Playback(ctx context.Context, userID, tid, idx int, base string) (dto.Playback, error) {
+	base = strings.TrimRight(base, "/")
+	v, err := h.Eng.View(ctx, tid)
+	if err != nil {
+		return dto.Playback{}, err
+	}
+	var f *dto.TorrentFile
+	for i := range v.Files {
+		if v.Files[i].Index == idx {
+			f = &v.Files[i]
+		}
+	}
+	if f == nil {
+		return dto.Playback{}, engine.ErrBadFile
+	}
+	tok := h.Signer.Sign(Claims{TorrentID: tid, FileIndex: idx, UserID: userID, Expires: time.Now().Add(TokenTTL)})
+	name := url.PathEscape(f.Name)
+	pb := dto.Playback{
+		StreamURL: fmt.Sprintf("/stream/%d/%d/%s", tid, idx, name),
+		CastURL:   fmt.Sprintf("%s/s/%s/%s", base, tok, name),
+		M3UURL:    fmt.Sprintf("%s/m3u/%s.m3u", base, tok),
+		Mime:      media.MIME(f.Name),
+		Subtitles: []dto.Subtitle{},
+		Title:     h.title(ctx, tid, v.Name),
+		Poster:    v.Poster, Background: v.Background,
+	}
+	pb.BrowserPlayable = h.browserPlayable(ctx, f.Name, tok, name)
+	if !pb.BrowserPlayable && h.FFmpeg != nil && h.FFmpeg.Available {
+		pb.RemuxURL = fmt.Sprintf("/stream/%d/%d/remux.mp4?audio=aac", tid, idx)
+	}
+	for _, s := range v.Files {
+		if !s.IsSubtitle {
+			continue
+		}
+		label := strings.TrimSuffix(s.Name, path.Ext(s.Name))
+		pb.Subtitles = append(pb.Subtitles, dto.Subtitle{Label: label, Lang: GuessLang(s.Name),
+			URL: fmt.Sprintf("/sub/%s/%d.vtt", tok, s.Index)})
+	}
+	if wp, err := h.DB.WatchProgress.Query().Where(entwatch.HasUserWith(entuser.ID(userID)),
+		entwatch.HasTorrentWith(enttorrent.ID(tid)), entwatch.FileIndex(idx)).Only(ctx); err == nil {
+		if wp.PositionSec > 5 && (wp.DurationSec == 0 || wp.PositionSec < wp.DurationSec-30) {
+			p := wp.PositionSec
+			pb.ResumeAt = &p
+		}
+	}
+	return pb, nil
+}
+
+// browserPlayable decides whether a file can be fed to <video> directly: ffprobe when
+// available, else container + release-name heuristics.
+func (h *Handler) browserPlayable(ctx context.Context, name, token, escName string) bool {
+	if !media.BrowserPlayableContainer(name) {
+		return false
+	}
+	if h.FFmpeg != nil && h.FFmpeg.ProbePath != "" && h.LocalBase != "" {
+		if v, a, err := h.FFmpeg.Probe(ctx, fmt.Sprintf("%s/s/%s/%s", h.LocalBase, token, escName)); err == nil && v != "" {
+			okV := v == "h264" || v == "vp8" || v == "vp9" || v == "av1"
+			okA := a == "" || a == "aac" || a == "mp3" || a == "opus" || a == "vorbis" || a == "flac"
+			return okV && okA
+		}
+	}
+	pi := release.Parse(name)
+	switch pi.Audio {
+	case "DD", "DD+", "DD 5.1", "DD+ 5.1", "DD 7.1", "DD+ 7.1", "AC3", "DTS", "DTS-HD", "DTS:X", "TrueHD", "Atmos":
+		return false
+	}
+	return pi.Codec != "HEVC" && pi.Codec != "XVID"
+}

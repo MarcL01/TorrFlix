@@ -1,0 +1,261 @@
+import 'castable-video'
+import { Button, Dropdown, Label, Spinner, toast } from '@heroui/react'
+import { ArrowLeft, Copy, ExternalLink, FileVideo, MonitorPlay, Users, Zap } from 'lucide-react'
+import {
+  MediaAirplayButton,
+  MediaCaptionsButton,
+  MediaCastButton,
+  MediaControlBar,
+  MediaController,
+  MediaFullscreenButton,
+  MediaLoadingIndicator,
+  MediaMuteButton,
+  MediaPipButton,
+  MediaPlayButton,
+  MediaPlaybackRateButton,
+  MediaSeekBackwardButton,
+  MediaSeekForwardButton,
+  MediaTimeDisplay,
+  MediaTimeRange,
+  MediaVolumeRange,
+} from 'media-chrome/react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate, useParams } from 'react-router'
+import { Artwork } from '@/components/Artwork'
+import { ErrorState } from '@/components/States'
+import { usePlayback, useSaveProgress, useTorrent } from '@/data/hooks'
+import type { Playback } from '@/data/types'
+import { cn, pct, speed } from '@/lib/format'
+
+const abs = (u: string) => new URL(u, window.location.origin).toString()
+
+/** External players reachable from the *client's* device — they can also cast to DLNA TVs. */
+function externalPlayers(p: Playback) {
+  const url = abs(p.castUrl)
+  const enc = encodeURIComponent(url)
+  const ua = navigator.userAgent
+  const isAndroid = /Android/i.test(ua)
+  const isApple = /Mac|iPhone|iPad/i.test(ua)
+  return [
+    isAndroid && { id: 'vlc-android', label: 'VLC (Android)', href: `intent:${url}#Intent;package=org.videolan.vlc;type=video/*;end` },
+    !isAndroid && { id: 'vlc', label: 'VLC', href: `vlc://${url}` },
+    isApple && { id: 'infuse', label: 'Infuse', href: `infuse://x-callback-url/play?url=${enc}` },
+    isApple && /Mac/i.test(ua) && { id: 'iina', label: 'IINA', href: `iina://weblink?url=${enc}` },
+    { id: 'm3u', label: 'Download playlist (.m3u)', href: abs(p.m3uUrl) },
+  ].filter(Boolean) as { id: string; label: string; href: string }[]
+}
+
+function OpenInMenu({ p, className }: { p: Playback; className?: string }) {
+  const players = useMemo(() => externalPlayers(p), [p])
+  return (
+    <Dropdown>
+      <Button size="sm" variant="ghost" className={cn('text-white hover:bg-white/10', className)} aria-label="Open in external player">
+        <ExternalLink className="size-4" />
+        <span className="hidden sm:inline">Open in…</span>
+      </Button>
+      <Dropdown.Popover placement="top end" className="min-w-60">
+        <Dropdown.Menu
+          onAction={async (k) => {
+            if (k === 'copy') {
+              await navigator.clipboard.writeText(abs(p.castUrl))
+              toast('Stream link copied', { description: 'Valid for 12 hours. Paste it into any player.', variant: 'success' })
+              return
+            }
+            const t = players.find((x) => x.id === k)
+            if (t) window.location.href = t.href
+          }}
+        >
+          {players.map((x) => (
+            <Dropdown.Item key={x.id} id={x.id} textValue={x.label}>
+              {x.id === 'm3u' ? <FileVideo className="size-4" /> : <MonitorPlay className="size-4" />}
+              <Label>{x.label}</Label>
+            </Dropdown.Item>
+          ))}
+          <Dropdown.Item id="copy" textValue="Copy stream link">
+            <Copy className="size-4" />
+            <Label>Copy stream link</Label>
+          </Dropdown.Item>
+        </Dropdown.Menu>
+      </Dropdown.Popover>
+    </Dropdown>
+  )
+}
+
+function Unplayable({ p, reason }: { p: Playback; reason: string }) {
+  const players = externalPlayers(p)
+  return (
+    <div className="absolute inset-0 z-20 grid place-items-center bg-black/80 p-6 backdrop-blur-sm">
+      <div className="max-w-md space-y-5 text-center">
+        <FileVideo className="mx-auto size-10 text-muted" />
+        <div className="space-y-2">
+          <h2 className="text-xl font-bold">This one plays better in a real player</h2>
+          <p className="text-sm leading-relaxed text-muted">{reason}</p>
+        </div>
+        <div className="flex flex-wrap justify-center gap-2">
+          {players.map((x) => (
+            <a key={x.id} href={x.href} className="rounded-lg bg-white px-4 py-2 text-sm font-bold text-black transition hover:bg-white/80">
+              {x.label}
+            </a>
+          ))}
+        </div>
+        <p className="text-xs text-muted">VLC can also cast to DLNA / smart TVs on your network.</p>
+      </div>
+    </div>
+  )
+}
+
+export default function WatchPage() {
+  const params = useParams()
+  const torrentId = Number(params.torrentId)
+  const fileIndex = Number(params.fileIndex)
+  const navigate = useNavigate()
+  const pb = usePlayback(torrentId, fileIndex)
+  const torrent = useTorrent(torrentId)
+  const save = useSaveProgress()
+  const videoRef = useRef<HTMLVideoElement | null>(null)
+  const [waiting, setWaiting] = useState(true)
+  const [failed, setFailed] = useState(false)
+  const lastSave = useRef(0)
+
+  const p = pb.data
+  const src = p ? (p.browserPlayable ? p.streamUrl : p.remuxUrl) : undefined
+
+  useEffect(() => {
+    const v = videoRef.current
+    if (!v || !p) return
+    const report = (force = false) => {
+      if (!v.duration || !Number.isFinite(v.duration)) return
+      const now = Date.now()
+      if (!force && now - lastSave.current < 10_000) return
+      lastSave.current = now
+      save.mutate({ torrentId, fileIndex, positionSec: v.currentTime, durationSec: v.duration })
+    }
+    const onMeta = () => {
+      if (p.resumeAt && p.resumeAt < v.duration - 30) v.currentTime = p.resumeAt
+      v.play().catch(() => {})
+    }
+    const onTime = () => report()
+    const onPause = () => report(true)
+    const onWait = () => setWaiting(true)
+    const onPlaying = () => setWaiting(false)
+    const onErr = () => setFailed(true)
+    v.addEventListener('loadedmetadata', onMeta)
+    v.addEventListener('timeupdate', onTime)
+    v.addEventListener('pause', onPause)
+    v.addEventListener('waiting', onWait)
+    v.addEventListener('playing', onPlaying)
+    v.addEventListener('error', onErr)
+    window.addEventListener('pagehide', onPause)
+    return () => {
+      report(true)
+      v.removeEventListener('loadedmetadata', onMeta)
+      v.removeEventListener('timeupdate', onTime)
+      v.removeEventListener('pause', onPause)
+      v.removeEventListener('waiting', onWait)
+      v.removeEventListener('playing', onPlaying)
+      v.removeEventListener('error', onErr)
+      window.removeEventListener('pagehide', onPause)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p, torrentId, fileIndex])
+
+  if (pb.error) return <ErrorState className="pt-40" error={pb.error} onRetry={() => pb.refetch()} />
+
+  const t = torrent.data
+  const file = t?.files.find((f) => f.index === fileIndex)
+
+  return (
+    <div className="fixed inset-0 bg-black">
+      {!p ? (
+        <div className="grid size-full place-items-center">
+          <div className="flex flex-col items-center gap-4 text-center">
+            <Spinner size="xl" color="accent" />
+            <p className="text-sm text-muted">Connecting to peers…</p>
+          </div>
+        </div>
+      ) : (
+        <MediaController autohide="3" className="size-full" defaultSubtitles>
+          <castable-video
+            slot="media"
+            ref={videoRef}
+            src={src}
+            cast-src={abs(p.castUrl)}
+            cast-content-type={p.mime}
+            poster={p.background}
+            playsInline
+            autoPlay
+            preload="auto"
+          >
+            {p.subtitles.map((s, i) => (
+              <track key={s.url} kind="subtitles" src={s.url} label={s.label} srcLang={s.lang} default={i === 0} />
+            ))}
+          </castable-video>
+
+          {/* Top chrome */}
+          <div slot="top-chrome" className="flex w-full items-center gap-3 bg-gradient-to-b from-black/80 to-transparent px-4 pb-10 pt-4 sm:px-8">
+            <Button isIconOnly variant="ghost" aria-label="Back" className="text-white hover:bg-white/10" onPress={() => navigate(-1)}>
+              <ArrowLeft className="size-6" />
+            </Button>
+            <div className="min-w-0">
+              <p className="truncate text-lg font-bold text-white sm:text-xl">{p.title}</p>
+              {file && <p className="truncate text-xs text-white/55">{file.name}</p>}
+            </div>
+          </div>
+
+          {/* Center: buffering with live swarm stats */}
+          <div slot="centered-chrome" className="pointer-events-none flex flex-col items-center gap-3">
+            <MediaLoadingIndicator noAutohide />
+            {waiting && t && t.status !== 'completed' && (
+              <div className="flex items-center gap-4 rounded-full bg-black/60 px-4 py-1.5 text-xs font-medium text-white/85 backdrop-blur">
+                <span className="inline-flex items-center gap-1">
+                  <Users className="size-3.5" /> {t.peers} peers
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <Zap className="size-3.5" /> {speed(t.downRate)}
+                </span>
+                {file && <span>{pct(file.bytesCompleted / Math.max(1, file.size))} cached</span>}
+              </div>
+            )}
+          </div>
+
+          {/* Bottom chrome */}
+          <div className="w-full bg-gradient-to-t from-black/90 via-black/50 to-transparent px-2 pb-2 pt-16 sm:px-6 sm:pb-4">
+            <MediaControlBar className="w-full">
+              <MediaTimeRange className="h-6 flex-1" />
+              <MediaTimeDisplay showDuration remaining className="text-sm tabular-nums" />
+            </MediaControlBar>
+            <MediaControlBar className="w-full items-center">
+              <MediaPlayButton className="size-12 p-2" />
+              <MediaSeekBackwardButton seekOffset={10} className="hidden size-11 p-2 sm:inline-flex" />
+              <MediaSeekForwardButton seekOffset={10} className="hidden size-11 p-2 sm:inline-flex" />
+              {/* Phones: hardware volume keys; keep the bar to essentials. */}
+              <MediaMuteButton className="hidden size-11 p-2 sm:inline-flex" />
+              <MediaVolumeRange className="hidden w-24 sm:flex" />
+              <span className="flex-1" />
+              <OpenInMenu p={p} className="mr-1" />
+              <MediaCaptionsButton className="size-11 p-2" />
+              <MediaPlaybackRateButton rates={[0.75, 1, 1.25, 1.5]} className="hidden size-11 p-2 text-sm sm:inline-flex" />
+              <MediaAirplayButton className="size-11 p-2" />
+              <MediaCastButton className="size-11 p-2" />
+              <MediaPipButton className="hidden size-11 p-2 sm:inline-flex" />
+              <MediaFullscreenButton className="size-11 p-2" />
+            </MediaControlBar>
+          </div>
+        </MediaController>
+      )}
+
+      {p && !src && (
+        <>
+          <Artwork src={p.background} alt="" className="absolute inset-0 size-full opacity-30" />
+          <Unplayable
+            p={p}
+            reason="Your browser can’t decode this file’s format (often MKV with HEVC, DTS or TrueHD audio) and ffmpeg isn’t available on the server to remux it."
+          />
+        </>
+      )}
+      {p && src && failed && (
+        <Unplayable p={p} reason="Playback failed in the browser — the codec is probably unsupported. Open it in an external player instead." />
+      )}
+    </div>
+  )
+}

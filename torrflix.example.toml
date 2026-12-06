@@ -1,0 +1,31 @@
+# TorrFlix configuration. Every key can be overridden with TORRFLIX_<SECTION>_<KEY>
+# environment variables, e.g. TORRFLIX_TORRENT_INTERFACE=wg0.
+
+listen = "0.0.0.0:8080"
+# Used for cast / external-player / m3u URLs, e.g. "https://flix.example.com".
+# Empty: derived from the request (X-Forwarded-* honoured only from trusted_proxies).
+public_address = ""
+trusted_proxies = ["127.0.0.1/32", "::1/128"]
+# Default: OS data dir/torrflix (database, plays cache, torrent metadata).
+data_dir = ""
+
+[auth]
+# true ONLY behind an authenticating reverse proxy.
+disabled = false
+session_ttl = "720h"
+
+[torrent]
+# Bind ALL torrent traffic to this interface (VPN kill switch), e.g. "wg0", "tun0", "utun4".
+# Traffic waits (fails closed) while the interface is down. Empty = default routing.
+interface = ""
+# Default: ~/Downloads/TorrFlix
+downloads_dir = ""
+plays_cache_max = "20GiB"
+max_connections = 200
+download_rate_limit = ""
+dht = true
+pex = true
+
+[ffmpeg]
+# Empty: look up "ffmpeg" on PATH; remux feature disabled if not found.
+path = ""
