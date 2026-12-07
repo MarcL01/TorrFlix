@@ -11,9 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/torrflix/torrflix/ent"
-	entindexer "github.com/torrflix/torrflix/ent/indexer"
-	enttorrent "github.com/torrflix/torrflix/ent/torrent"
 	"github.com/torrflix/torrflix/internal/dto"
 	"github.com/torrflix/torrflix/internal/events"
 	"github.com/torrflix/torrflix/internal/meta"
@@ -21,6 +18,7 @@ import (
 	"github.com/torrflix/torrflix/internal/prowlarr"
 	"github.com/torrflix/torrflix/internal/release"
 	"github.com/torrflix/torrflix/internal/settings"
+	"github.com/torrflix/torrflix/internal/store"
 )
 
 // ErrNotConfigured means no Prowlarr connection has been saved yet.
@@ -38,7 +36,7 @@ type Status struct {
 
 // Service is the search orchestrator.
 type Service struct {
-	DB       *ent.Client
+	DB       *store.DB
 	Settings *settings.Store
 	Meta     *meta.Service
 	Bus      *events.Broker
@@ -56,7 +54,7 @@ type recentEntry struct {
 	at time.Time
 }
 
-func New(db *ent.Client, st *settings.Store, m *meta.Service, bus *events.Broker, version string) *Service {
+func New(db *store.DB, st *settings.Store, m *meta.Service, bus *events.Broker, version string) *Service {
 	return &Service{DB: db, Settings: st, Meta: m, Bus: bus, UA: "TorrFlix/" + version, recent: map[string]recentEntry{}}
 }
 
@@ -164,7 +162,7 @@ func searchable(protocol string, enabled, supports bool) bool {
 	return strings.EqualFold(protocol, "torrent") && enabled && supports
 }
 
-func toIndexer(r *ent.Indexer) dto.Indexer {
+func toIndexer(r *store.Indexer) dto.Indexer {
 	return dto.Indexer{ID: r.ProwlarrID, ProwlarrID: r.ProwlarrID, Name: r.Name, Protocol: r.Protocol, Privacy: r.Privacy,
 		EnabledInProwlarr: r.EnabledInProwlarr, SupportsSearch: r.SupportsSearch,
 		Searchable: searchable(r.Protocol, r.EnabledInProwlarr, r.SupportsSearch), Excluded: r.IsExcluded}
@@ -172,10 +170,11 @@ func toIndexer(r *ent.Indexer) dto.Indexer {
 
 // Indexers lists synced indexers.
 func (s *Service) Indexers(ctx context.Context) ([]dto.Indexer, error) {
-	rows, err := s.DB.Indexer.Query().Order(ent.Asc(entindexer.FieldName)).All(ctx)
+	rows, err := s.DB.Indexers.All()
 	if err != nil {
 		return nil, err
 	}
+	sort.SliceStable(rows, func(i, j int) bool { return rows[i].Name < rows[j].Name })
 	out := make([]dto.Indexer, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, toIndexer(r))
@@ -209,26 +208,22 @@ func (s *Service) Sync(ctx context.Context) ([]dto.Indexer, error) {
 		for _, c := range i.Capabilities.Categories {
 			cats = append(cats, c.ID)
 		}
-		existing, err := s.DB.Indexer.Query().Where(entindexer.ProwlarrID(i.ID)).Only(ctx)
-		if ent.IsNotFound(err) {
-			err = s.DB.Indexer.Create().SetProwlarrID(i.ID).SetName(i.Name).SetProtocol(i.Protocol).SetPrivacy(i.Privacy).
-				SetEnabledInProwlarr(i.Enable).SetSupportsSearch(i.SupportsSearch).SetCategories(cats).
-				SetIsExcluded(excluded[i.ID]).SetLastSyncedAt(time.Now()).Exec(ctx)
-		} else if err == nil {
-			err = existing.Update().SetName(i.Name).SetProtocol(i.Protocol).SetPrivacy(i.Privacy).
-				SetEnabledInProwlarr(i.Enable).SetSupportsSearch(i.SupportsSearch).SetCategories(cats).
-				SetLastSyncedAt(time.Now()).Exec(ctx)
+		pid := i.ID
+		row, err := s.DB.Indexers.First(func(r *store.Indexer) bool { return r.ProwlarrID == pid })
+		if store.IsNotFound(err) {
+			row, err = &store.Indexer{ProwlarrID: i.ID, IsExcluded: excluded[i.ID]}, nil
+		}
+		if err == nil {
+			row.Name, row.Protocol, row.Privacy = i.Name, i.Protocol, i.Privacy
+			row.EnabledInProwlarr, row.SupportsSearch, row.Categories = i.Enable, i.SupportsSearch, cats
+			row.LastSyncedAt = time.Now()
+			err = s.DB.Indexers.Put(row)
 		}
 		if err != nil {
 			return nil, err
 		}
 	}
-	all, _ := s.DB.Indexer.Query().All(ctx)
-	for _, r := range all {
-		if !seen[r.ProwlarrID] {
-			_ = s.DB.Indexer.DeleteOne(r).Exec(ctx)
-		}
-	}
+	_, _ = s.DB.Indexers.DeleteWhere(func(r *store.Indexer) bool { return !seen[r.ProwlarrID] })
 	if s.Bus != nil {
 		s.Bus.Publish("indexers.synced", dto.IndexersSyncedEvent{Count: len(list)})
 	}
@@ -244,13 +239,14 @@ func (s *Service) SetExcluded(ctx context.Context, ids []int) ([]dto.Indexer, er
 	if err := s.Settings.SetIndexerSelection(ctx, settings.IndexerSelection{Excluded: ids}); err != nil {
 		return nil, err
 	}
-	rows, err := s.DB.Indexer.Query().All(ctx)
+	rows, err := s.DB.Indexers.All()
 	if err != nil {
 		return nil, err
 	}
 	for _, r := range rows {
 		if r.IsExcluded != set[r.ProwlarrID] {
-			if err := r.Update().SetIsExcluded(set[r.ProwlarrID]).Exec(ctx); err != nil {
+			r.IsExcluded = set[r.ProwlarrID]
+			if err := s.DB.Indexers.Put(r); err != nil {
 				return nil, err
 			}
 		}
@@ -260,7 +256,7 @@ func (s *Service) SetExcluded(ctx context.Context, ids []int) ([]dto.Indexer, er
 
 // searchableIDs returns the Prowlarr ids to query: an explicit subset, or all searchable minus excluded.
 func (s *Service) searchableIDs(ctx context.Context, explicit []int) ([]int, error) {
-	rows, err := s.DB.Indexer.Query().All(ctx)
+	rows, err := s.DB.Indexers.All()
 	if err != nil {
 		return nil, err
 	}
@@ -555,15 +551,13 @@ func (s *Service) JoinState(ctx context.Context, res *dto.SearchResult) {
 	if len(hashes) == 0 {
 		return
 	}
-	hs := make([]string, 0, len(hashes))
-	for h := range hashes {
-		hs = append(hs, h)
-	}
-	rows, err := s.DB.Torrent.Query().Where(enttorrent.InfoHashIn(hs...), enttorrent.StatusNEQ("removed")).All(ctx)
+	rows, err := s.DB.Torrents.Filter(func(t *store.Torrent) bool {
+		return hashes[t.InfoHash] && t.Status != store.StatusRemoved
+	})
 	if err != nil {
 		return
 	}
-	byHash := map[string]*ent.Torrent{}
+	byHash := map[string]*store.Torrent{}
 	for _, r := range rows {
 		byHash[r.InfoHash] = r
 	}

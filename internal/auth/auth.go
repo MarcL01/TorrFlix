@@ -22,9 +22,9 @@ import (
 	"golang.org/x/crypto/argon2"
 	"golang.org/x/time/rate"
 
-	"github.com/torrflix/torrflix/ent"
-	entsession "github.com/torrflix/torrflix/ent/session"
-	entuser "github.com/torrflix/torrflix/ent/user"
+	bolt "go.etcd.io/bbolt"
+
+	"github.com/torrflix/torrflix/internal/store"
 )
 
 const CookieName = "torrflix_session"
@@ -37,12 +37,12 @@ var (
 
 // Service owns users and sessions.
 type Service struct {
-	c        *ent.Client
+	c        *store.DB
 	disabled bool
 	ttl      time.Duration
 	mu       sync.Mutex
 	limiters map[string]*rate.Limiter
-	synth    *ent.User
+	synth    *store.User
 
 	pinLimiters map[string]*rate.Limiter
 	pmu         sync.Mutex // serialises profile create/update (limit and name checks)
@@ -50,9 +50,9 @@ type Service struct {
 	ownerReady  atomic.Bool
 }
 
-func New(c *ent.Client, disabled bool, ttl time.Duration) *Service {
+func New(c *store.DB, disabled bool, ttl time.Duration) *Service {
 	return &Service{c: c, disabled: disabled, ttl: ttl, limiters: map[string]*rate.Limiter{},
-		synth: &ent.User{ID: 1, Username: "admin", CreatedAt: time.Now()}}
+		synth: &store.User{ID: 1, Username: "admin", CreatedAt: time.Now()}}
 }
 
 func (s *Service) Disabled() bool     { return s.disabled }
@@ -63,12 +63,12 @@ func (s *Service) NeedsSetup(ctx context.Context) (bool, error) {
 	if s.disabled {
 		return false, nil
 	}
-	n, err := s.c.User.Query().Count(ctx)
+	n, err := s.c.Users.Count(nil)
 	return n == 0, err
 }
 
 // Setup creates the first (admin) user and its owner profile. profileName defaults to the username.
-func (s *Service) Setup(ctx context.Context, username, password, profileName string) (*ent.User, error) {
+func (s *Service) Setup(ctx context.Context, username, password, profileName string) (*store.User, error) {
 	ok, err := s.NeedsSetup(ctx)
 	if err != nil {
 		return nil, err
@@ -91,20 +91,18 @@ func (s *Service) Setup(ctx context.Context, username, password, profileName str
 	if pname, err = NormalizeName(pname); err != nil {
 		return nil, err
 	}
-	tx, err := s.c.Tx(ctx)
+	now := time.Now()
+	u := &store.User{Username: username, PasswordHash: h, CreatedAt: now}
+	err = s.c.Update(func(tx *bolt.Tx) error {
+		if err := s.c.Users.In(tx).Put(u); err != nil {
+			return err
+		}
+		return s.c.Profiles.In(tx).Put(&store.Profile{Name: pname, Avatar: "crimson", IsOwner: true, CreatedAt: now})
+	})
 	if err != nil {
 		return nil, err
 	}
-	u, err := tx.User.Create().SetUsername(username).SetPasswordHash(h).Save(ctx)
-	if err != nil {
-		_ = tx.Rollback()
-		return nil, err
-	}
-	if _, err := tx.Profile.Create().SetName(pname).SetAvatar("crimson").SetIsOwner(true).Save(ctx); err != nil {
-		_ = tx.Rollback()
-		return nil, err
-	}
-	return u, tx.Commit()
+	return u, nil
 }
 
 func truncRunes(s string, n int) string {
@@ -116,11 +114,12 @@ func truncRunes(s string, n int) string {
 }
 
 // Login verifies credentials, rate limits per IP and creates a session; returns the raw token.
-func (s *Service) Login(ctx context.Context, username, password, ip, ua string) (*ent.User, string, error) {
+func (s *Service) Login(ctx context.Context, username, password, ip, ua string) (*store.User, string, error) {
 	if !s.allow(ip) {
 		return nil, "", ErrRateLimited
 	}
-	u, err := s.c.User.Query().Where(entuser.Username(strings.TrimSpace(username))).Only(ctx)
+	name := strings.TrimSpace(username)
+	u, err := s.c.Users.First(func(u *store.User) bool { return u.Username == name })
 	if err != nil {
 		// Equalise timing for unknown users.
 		_, _ = VerifyPassword(password, dummyHash)
@@ -134,15 +133,17 @@ func (s *Service) Login(ctx context.Context, username, password, ip, ua string) 
 	if err != nil {
 		return nil, "", err
 	}
-	_, err = s.c.Session.Create().SetTokenHash(hashToken(tok)).SetUser(u).
-		SetExpiresAt(time.Now().Add(s.ttl)).SetUserAgent(trunc(ua, 255)).SetIP(ip).Save(ctx)
+	now := time.Now()
+	err = s.c.Sessions.Put(&store.Session{UserID: u.ID, TokenHash: hashToken(tok), ExpiresAt: now.Add(s.ttl),
+		CreatedAt: now, UserAgent: trunc(ua, 255), IP: ip})
 	if err != nil {
 		return nil, "", err
 	}
-	now := time.Now()
-	u, _ = u.Update().SetLastLoginAt(now).Save(ctx)
+	if v, err := s.c.Users.Update(u.ID, func(u *store.User) error { u.LastLoginAt = &now; return nil }); err == nil {
+		u = v
+	}
 	// Opportunistic cleanup.
-	_, _ = s.c.Session.Delete().Where(entsession.ExpiresAtLT(now)).Exec(ctx)
+	_, _ = s.c.Sessions.DeleteWhere(func(x *store.Session) bool { return x.ExpiresAt.Before(now) })
 	return u, tok, nil
 }
 
@@ -150,12 +151,13 @@ func (s *Service) Logout(ctx context.Context, token string) error {
 	if token == "" {
 		return nil
 	}
-	_, err := s.c.Session.Delete().Where(entsession.TokenHash(hashToken(token))).Exec(ctx)
+	h := hashToken(token)
+	_, err := s.c.Sessions.DeleteWhere(func(x *store.Session) bool { return x.TokenHash == h })
 	return err
 }
 
 // Authenticate resolves a session token to its user.
-func (s *Service) Authenticate(ctx context.Context, token string) (*ent.User, error) {
+func (s *Service) Authenticate(ctx context.Context, token string) (*store.User, error) {
 	if s.disabled {
 		u := s.syntheticUser(ctx)
 		if !s.ownerReady.Load() {
@@ -168,23 +170,28 @@ func (s *Service) Authenticate(ctx context.Context, token string) (*ent.User, er
 	if token == "" {
 		return nil, ErrBadCredentials
 	}
-	sess, err := s.c.Session.Query().Where(entsession.TokenHash(hashToken(token)), entsession.ExpiresAtGT(time.Now())).WithUser().Only(ctx)
+	h, now := hashToken(token), time.Now()
+	sess, err := s.c.Sessions.First(func(x *store.Session) bool { return x.TokenHash == h && x.ExpiresAt.After(now) })
 	if err != nil {
 		return nil, ErrBadCredentials
 	}
-	return sess.Edges.User, nil
+	u, err := s.c.Users.Get(sess.UserID)
+	if err != nil {
+		return nil, ErrBadCredentials
+	}
+	return u, nil
 }
 
 // syntheticUser returns (creating on demand) the DB row used when auth is disabled,
 // so foreign keys (watch progress) work.
-func (s *Service) syntheticUser(ctx context.Context) *ent.User {
-	u, err := s.c.User.Query().Order(ent.Asc(entuser.FieldID)).First(ctx)
+func (s *Service) syntheticUser(context.Context) *store.User {
+	u, err := s.c.Users.First(func(*store.User) bool { return true }) // lowest ID
 	if err == nil {
 		return u
 	}
 	h, _ := HashPassword(mustToken())
-	u, err = s.c.User.Create().SetUsername("admin").SetPasswordHash(h).Save(ctx)
-	if err != nil {
+	u = &store.User{Username: "admin", PasswordHash: h, CreatedAt: time.Now()}
+	if err := s.c.Users.Put(u); err != nil {
 		return s.synth
 	}
 	return u
@@ -278,13 +285,13 @@ func trunc(s string, n int) string {
 type ctxKey struct{}
 
 // UserFrom returns the authenticated user stored by the middleware.
-func UserFrom(ctx context.Context) *ent.User {
-	u, _ := ctx.Value(ctxKey{}).(*ent.User)
+func UserFrom(ctx context.Context) *store.User {
+	u, _ := ctx.Value(ctxKey{}).(*store.User)
 	return u
 }
 
 // WithUser stores a user in ctx (tests).
-func WithUser(ctx context.Context, u *ent.User) context.Context {
+func WithUser(ctx context.Context, u *store.User) context.Context {
 	return context.WithValue(ctx, ctxKey{}, u)
 }
 
@@ -398,7 +405,7 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 }
 
 // withIdentity stores the user, the profile-cookie binding and the active profile (if valid).
-func (s *Service) withIdentity(r *http.Request, u *ent.User) context.Context {
+func (s *Service) withIdentity(r *http.Request, u *store.User) context.Context {
 	ctx := context.WithValue(r.Context(), ctxKey{}, u)
 	binding := s.SessionBinding(TokenFromRequest(r))
 	ctx = context.WithValue(ctx, bindingKey{}, binding)

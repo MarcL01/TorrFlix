@@ -245,7 +245,7 @@ environment variable `TORRFLIX_<SECTION>_<KEY>` (e.g. `TORRFLIX_TORRENT_INTERFAC
 | `listen` | `0.0.0.0:8080` | HTTP listen address |
 | `public_address` | empty | External base URL for cast / m3u / external-player links; derived from the request when empty |
 | `trusted_proxies` | loopback | CIDRs whose `X-Forwarded-*` headers are honoured |
-| `data_dir` | OS data dir | Database, cached `.torrent` files and (by default) the streaming cache |
+| `data_dir` | OS data dir | Database (`torrflix.bolt`), cached `.torrent` files and (by default) the streaming cache |
 | `auth.disabled` | `false` | Disable login. Only behind an authenticating reverse proxy |
 | `auth.session_ttl` | `720h` | Session lifetime |
 | `torrent.interface` | empty | Bind **all** torrent traffic to this interface (VPN kill switch) |
@@ -317,9 +317,12 @@ pnpm -C web install && pnpm -C web dev           # UI on :5173, proxies the API 
 go run ./cmd/torrflix openapi > web/openapi.json && pnpm -C web gen:api   # after API changes
 ```
 
-Builds use `CGO_ENABLED=0` and `-tags nosqlite,nowebtorrent` (SQLite is the pure-Go modernc driver;
-WebTorrent peers are off, so its WebRTC stack is left out).
-Ent schemas live in `ent/schema`; create a migration with `go run ./ent/migrate/cmd/diff <name>`.
+Builds use `CGO_ENABLED=0` and `-tags nosqlite,nowebtorrent` (the torrent library's optional SQLite
+storage and WebTorrent's WebRTC stack are left out).
+The database is one [bbolt](https://github.com/etcd-io/bbolt) file, `<data_dir>/torrflix.bolt`
+([`internal/store`](internal/store)): JSON records, a bucket per kind. To change its layout, append a
+step to `migrations` in `internal/store/db.go` (never edit one that shipped); the file is copied to
+`torrflix.bolt.bak-v<N>` before an upgrade runs.
 
 ### CI, locally
 

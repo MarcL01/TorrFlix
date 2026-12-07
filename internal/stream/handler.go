@@ -15,14 +15,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/torrflix/torrflix/ent"
-	entprofile "github.com/torrflix/torrflix/ent/profile"
-	enttorrent "github.com/torrflix/torrflix/ent/torrent"
-	entwatch "github.com/torrflix/torrflix/ent/watchprogress"
 	"github.com/torrflix/torrflix/internal/dto"
 	"github.com/torrflix/torrflix/internal/engine"
 	"github.com/torrflix/torrflix/internal/media"
 	"github.com/torrflix/torrflix/internal/release"
+	"github.com/torrflix/torrflix/internal/store"
 )
 
 // TokenTTL is the lifetime of signed cast / external-player URLs.
@@ -33,7 +30,7 @@ func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
 // Handler serves /stream (including file and zip downloads), /s, /m3u and /sub.
 type Handler struct {
 	Eng    *engine.Engine
-	DB     *ent.Client
+	DB     *store.DB
 	Signer *Signer
 	FFmpeg *FFmpeg
 	Log    *slog.Logger
@@ -252,7 +249,7 @@ func safeName(s string) string {
 }
 
 func (h *Handler) title(ctx context.Context, tid int, fallback string) string {
-	row, err := h.DB.Torrent.Get(ctx, tid)
+	row, err := h.DB.Torrents.Get(tid)
 	if err != nil {
 		return fallback
 	}
@@ -260,7 +257,7 @@ func (h *Handler) title(ctx context.Context, tid int, fallback string) string {
 }
 
 // TitleOf builds a display title for a torrent.
-func TitleOf(row *ent.Torrent) string {
+func TitleOf(row *store.Torrent) string {
 	t := row.SourceTitle
 	if t == "" {
 		t = row.Name
@@ -384,8 +381,9 @@ func (h *Handler) Playback(ctx context.Context, userID, profileID, tid, idx int,
 	if profileID <= 0 {
 		return pb, nil // no profile selected: no resume position
 	}
-	if wp, err := h.DB.WatchProgress.Query().Where(entwatch.HasProfileWith(entprofile.ID(profileID)),
-		entwatch.HasTorrentWith(enttorrent.ID(tid)), entwatch.FileIndex(idx)).Only(ctx); err == nil {
+	if wp, err := h.DB.Progress.First(func(w *store.WatchProgress) bool {
+		return w.ProfileID == profileID && w.TorrentID == tid && w.FileIndex == idx
+	}); err == nil {
 		if wp.PositionSec > 5 && (wp.DurationSec == 0 || wp.PositionSec < wp.DurationSec-30) {
 			p := wp.PositionSec
 			pb.ResumeAt = &p

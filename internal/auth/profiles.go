@@ -7,17 +7,16 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	bolt "go.etcd.io/bbolt"
 	"golang.org/x/time/rate"
 
-	"github.com/torrflix/torrflix/ent"
-	"github.com/torrflix/torrflix/ent/predicate"
-	entprofile "github.com/torrflix/torrflix/ent/profile"
-	entwatch "github.com/torrflix/torrflix/ent/watchprogress"
+	"github.com/torrflix/torrflix/internal/store"
 )
 
 // ProfileCookieName carries the active profile (HMAC-bound to the session).
@@ -98,7 +97,7 @@ func (s *Service) ProfileCookie(id int, binding string, secure bool) http.Cookie
 }
 
 // resolveProfile validates the profile cookie value and loads the profile.
-func (s *Service) resolveProfile(ctx context.Context, cookie, binding string) *ent.Profile {
+func (s *Service) resolveProfile(ctx context.Context, cookie, binding string) *store.Profile {
 	if len(s.secret) == 0 {
 		return nil // never accept cookies signed with an empty key
 	}
@@ -113,7 +112,7 @@ func (s *Service) resolveProfile(ctx context.Context, cookie, binding string) *e
 	if !hmac.Equal([]byte(sig), []byte(s.sign(id, binding))) {
 		return nil
 	}
-	p, err := s.c.Profile.Get(ctx, id)
+	p, err := s.c.Profiles.Get(id)
 	if err != nil {
 		return nil
 	}
@@ -121,8 +120,8 @@ func (s *Service) resolveProfile(ctx context.Context, cookie, binding string) *e
 }
 
 // ProfileFrom returns the active profile stored by the middleware (nil if none).
-func ProfileFrom(ctx context.Context) *ent.Profile {
-	p, _ := ctx.Value(profileKey{}).(*ent.Profile)
+func ProfileFrom(ctx context.Context) *store.Profile {
+	p, _ := ctx.Value(profileKey{}).(*store.Profile)
 	return p
 }
 
@@ -133,7 +132,7 @@ func BindingFrom(ctx context.Context) string {
 }
 
 // WithProfile stores a profile in ctx (tests).
-func WithProfile(ctx context.Context, p *ent.Profile) context.Context {
+func WithProfile(ctx context.Context, p *store.Profile) context.Context {
 	return context.WithValue(ctx, profileKey{}, p)
 }
 
@@ -154,20 +153,31 @@ func NormalizeName(n string) (string, error) {
 }
 
 // ListProfiles returns all profiles, owner first, then by creation time.
-func (s *Service) ListProfiles(ctx context.Context) ([]*ent.Profile, error) {
-	return s.c.Profile.Query().Order(ent.Desc(entprofile.FieldIsOwner), ent.Asc(entprofile.FieldCreatedAt), ent.Asc(entprofile.FieldID)).All(ctx)
+func (s *Service) ListProfiles(context.Context) ([]*store.Profile, error) {
+	ps, err := s.c.Profiles.All()
+	sort.SliceStable(ps, func(i, j int) bool {
+		a, b := ps[i], ps[j]
+		if a.IsOwner != b.IsOwner {
+			return a.IsOwner
+		}
+		if !a.CreatedAt.Equal(b.CreatedAt) {
+			return a.CreatedAt.Before(b.CreatedAt)
+		}
+		return a.ID < b.ID
+	})
+	return ps, err
 }
 
-func (s *Service) nameTaken(ctx context.Context, name string, exceptID int) (bool, error) {
-	q := s.c.Profile.Query().Where(entprofile.NameEqualFold(name))
-	if exceptID > 0 {
-		q = q.Where(entprofile.IDNEQ(exceptID))
+func (s *Service) nameTaken(_ context.Context, name string, exceptID int) (bool, error) {
+	_, err := s.c.Profiles.First(func(p *store.Profile) bool { return p.ID != exceptID && strings.EqualFold(p.Name, name) })
+	if store.IsNotFound(err) {
+		return false, nil
 	}
-	return q.Exist(ctx)
+	return err == nil, err
 }
 
 // CreateProfile adds a profile (not the owner).
-func (s *Service) CreateProfile(ctx context.Context, name, avatar string, pin *string) (*ent.Profile, error) {
+func (s *Service) CreateProfile(ctx context.Context, name, avatar string, pin *string) (*store.Profile, error) {
 	name, err := NormalizeName(name)
 	if err != nil {
 		return nil, err
@@ -175,7 +185,7 @@ func (s *Service) CreateProfile(ctx context.Context, name, avatar string, pin *s
 	if !ValidAvatar(avatar) {
 		return nil, ErrInvalidField
 	}
-	c := s.c.Profile.Create().SetName(name).SetAvatar(avatar)
+	c := &store.Profile{Name: name, Avatar: avatar, CreatedAt: time.Now()}
 	if pin != nil && *pin != "" {
 		if !ValidPIN(*pin) {
 			return nil, ErrInvalidField
@@ -184,11 +194,11 @@ func (s *Service) CreateProfile(ctx context.Context, name, avatar string, pin *s
 		if err != nil {
 			return nil, err
 		}
-		c.SetPinHash(h)
+		c.PinHash = &h
 	}
 	s.pmu.Lock()
 	defer s.pmu.Unlock()
-	n, err := s.c.Profile.Query().Count(ctx)
+	n, err := s.c.Profiles.Count(nil)
 	if err != nil {
 		return nil, err
 	}
@@ -200,14 +210,14 @@ func (s *Service) CreateProfile(ctx context.Context, name, avatar string, pin *s
 	} else if taken {
 		return nil, ErrNameTaken
 	}
-	return c.Save(ctx)
+	return c, s.c.Profiles.Put(c)
 }
 
 // UpdateProfile applies optional changes; pin "" removes the PIN.
-func (s *Service) UpdateProfile(ctx context.Context, id int, name, avatar, pin *string) (*ent.Profile, error) {
+func (s *Service) UpdateProfile(ctx context.Context, id int, name, avatar, pin *string) (*store.Profile, error) {
 	s.pmu.Lock()
 	defer s.pmu.Unlock()
-	u := s.c.Profile.UpdateOneID(id)
+	var set []func(*store.Profile)
 	if name != nil {
 		n, err := NormalizeName(*name)
 		if err != nil {
@@ -218,17 +228,17 @@ func (s *Service) UpdateProfile(ctx context.Context, id int, name, avatar, pin *
 		} else if taken {
 			return nil, ErrNameTaken
 		}
-		u.SetName(n)
+		set = append(set, func(p *store.Profile) { p.Name = n })
 	}
 	if avatar != nil {
 		if !ValidAvatar(*avatar) {
 			return nil, ErrInvalidField
 		}
-		u.SetAvatar(*avatar)
+		set = append(set, func(p *store.Profile) { p.Avatar = *avatar })
 	}
 	if pin != nil {
 		if *pin == "" {
-			u.ClearPinHash()
+			set = append(set, func(p *store.Profile) { p.PinHash = nil })
 		} else {
 			if !ValidPIN(*pin) {
 				return nil, ErrInvalidField
@@ -237,39 +247,37 @@ func (s *Service) UpdateProfile(ctx context.Context, id int, name, avatar, pin *
 			if err != nil {
 				return nil, err
 			}
-			u.SetPinHash(h)
+			set = append(set, func(p *store.Profile) { p.PinHash = &h })
 		}
 	}
-	return u.Save(ctx)
+	return s.c.Profiles.Update(id, func(p *store.Profile) error {
+		for _, f := range set {
+			f(p)
+		}
+		return nil
+	})
 }
 
 // DeleteProfile removes a non-owner profile and its watch progress.
 func (s *Service) DeleteProfile(ctx context.Context, id int) error {
-	p, err := s.c.Profile.Get(ctx, id)
+	p, err := s.c.Profiles.Get(id)
 	if err != nil {
 		return err
 	}
 	if p.IsOwner {
 		return ErrOwnerProfile
 	}
-	tx, err := s.c.Tx(ctx)
-	if err != nil {
-		return err
-	}
-	if _, err := tx.WatchProgress.Delete().Where(watchprogressOf(id)).Exec(ctx); err != nil {
-		_ = tx.Rollback()
-		return err
-	}
-	if err := tx.Profile.DeleteOneID(id).Exec(ctx); err != nil {
-		_ = tx.Rollback()
-		return err
-	}
-	return tx.Commit()
+	return s.c.Update(func(tx *bolt.Tx) error {
+		if _, err := s.c.Progress.In(tx).DeleteWhere(func(w *store.WatchProgress) bool { return w.ProfileID == id }); err != nil {
+			return err
+		}
+		return s.c.Profiles.In(tx).Delete(id)
+	})
 }
 
 // VerifySelect checks the PIN (rate limited per client IP and profile) and returns the profile.
-func (s *Service) VerifySelect(ctx context.Context, id int, pin, ip string) (*ent.Profile, error) {
-	p, err := s.c.Profile.Get(ctx, id)
+func (s *Service) VerifySelect(ctx context.Context, id int, pin, ip string) (*store.Profile, error) {
+	p, err := s.c.Profiles.Get(id)
 	if err != nil {
 		return nil, err
 	}
@@ -307,8 +315,8 @@ func (s *Service) allowPIN(key string) bool {
 }
 
 // AutoSelect returns the only profile when exactly one exists and it has no PIN.
-func (s *Service) AutoSelect(ctx context.Context) *ent.Profile {
-	ps, err := s.c.Profile.Query().Limit(2).All(ctx)
+func (s *Service) AutoSelect(context.Context) *store.Profile {
+	ps, err := s.c.Profiles.All()
 	if err != nil || len(ps) != 1 || (ps[0].PinHash != nil && *ps[0].PinHash != "") {
 		return nil
 	}
@@ -316,15 +324,12 @@ func (s *Service) AutoSelect(ctx context.Context) *ent.Profile {
 }
 
 // EnsureOwnerProfile makes sure an owner profile exists (auth.disabled mode).
-func (s *Service) EnsureOwnerProfile(ctx context.Context, name string) (*ent.Profile, error) {
+func (s *Service) EnsureOwnerProfile(ctx context.Context, name string) (*store.Profile, error) {
 	s.pmu.Lock()
 	defer s.pmu.Unlock()
-	if p, err := s.c.Profile.Query().Where(entprofile.IsOwner(true)).First(ctx); err == nil {
+	if p, err := s.c.Profiles.First(func(p *store.Profile) bool { return p.IsOwner }); err == nil {
 		return p, nil
 	}
-	return s.c.Profile.Create().SetName(name).SetAvatar("crimson").SetIsOwner(true).Save(ctx)
-}
-
-func watchprogressOf(profileID int) predicate.WatchProgress {
-	return entwatch.HasProfileWith(entprofile.ID(profileID))
+	p := &store.Profile{Name: name, Avatar: "crimson", IsOwner: true, CreatedAt: time.Now()}
+	return p, s.c.Profiles.Put(p)
 }

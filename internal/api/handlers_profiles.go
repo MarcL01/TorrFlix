@@ -5,15 +5,15 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/torrflix/torrflix/ent"
 	"github.com/torrflix/torrflix/internal/auth"
+	"github.com/torrflix/torrflix/internal/store"
 )
 
-func toProfile(p *ent.Profile) Profile {
+func toProfile(p *store.Profile) Profile {
 	return Profile{ID: p.ID, Name: p.Name, Avatar: p.Avatar, HasPin: p.PinHash != nil && *p.PinHash != "", IsOwner: p.IsOwner}
 }
 
-func toProfilePtr(p *ent.Profile) *Profile {
+func toProfilePtr(p *store.Profile) *Profile {
 	if p == nil {
 		return nil
 	}
@@ -48,7 +48,7 @@ func profileErr(err error) error {
 		return problem(http.StatusTooManyRequests, "rate-limited", "Too many PIN attempts, try again in a minute")
 	case errors.Is(err, auth.ErrInvalidName), errors.Is(err, auth.ErrInvalidField):
 		return problem(http.StatusUnprocessableEntity, "invalid-profile", err.Error())
-	case ent.IsNotFound(err):
+	case store.IsNotFound(err):
 		return problem(http.StatusNotFound, "not-found", "Profile not found.")
 	}
 	return err

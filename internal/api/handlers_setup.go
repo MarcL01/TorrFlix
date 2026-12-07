@@ -119,7 +119,7 @@ func (s *Server) postSetup(ctx context.Context, in *bodyIn[SetupInput]) (*setupO
 		if err := checkAccount(b); err != nil {
 			return nil, err
 		}
-		if n, err := s.DB.User.Query().Count(ctx); err != nil {
+		if n, err := s.DB.Users.Count(nil); err != nil {
 			return nil, err
 		} else if n > 0 {
 			return nil, problem(http.StatusConflict, "setup-complete", "Setup has already been completed.")

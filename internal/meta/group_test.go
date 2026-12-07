@@ -7,22 +7,19 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/torrflix/torrflix/internal/db"
 	"github.com/torrflix/torrflix/internal/dto"
 	"github.com/torrflix/torrflix/internal/release"
 	"github.com/torrflix/torrflix/internal/settings"
+	"github.com/torrflix/torrflix/internal/store"
 )
 
 func newTestService(t *testing.T) *Service {
 	t.Helper()
-	d, err := db.OpenMemory()
+	d, err := store.OpenTemp(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
-	if err := d.Migrate(context.Background(), "test"); err != nil {
-		t.Fatal(err)
-	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
 		switch {
@@ -37,7 +34,7 @@ func newTestService(t *testing.T) *Service {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	s := New(d.Client, settings.New(d.Client), "test", t.TempDir())
+	s := New(d, settings.New(d), "test", t.TempDir())
 	s.CinemetaBase = srv.URL
 	return s
 }

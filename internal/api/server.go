@@ -12,7 +12,6 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
-	"github.com/torrflix/torrflix/ent"
 	"github.com/torrflix/torrflix/internal/auth"
 	"github.com/torrflix/torrflix/internal/config"
 	"github.com/torrflix/torrflix/internal/engine"
@@ -20,6 +19,7 @@ import (
 	"github.com/torrflix/torrflix/internal/meta"
 	"github.com/torrflix/torrflix/internal/search"
 	"github.com/torrflix/torrflix/internal/settings"
+	"github.com/torrflix/torrflix/internal/store"
 	"github.com/torrflix/torrflix/internal/stream"
 )
 
@@ -27,7 +27,7 @@ import (
 type Server struct {
 	Version  string
 	Cfg      config.Config
-	DB       *ent.Client
+	DB       *store.DB
 	Auth     *auth.Service
 	Settings *settings.Store
 	Search   *search.Service

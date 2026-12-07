@@ -9,6 +9,7 @@ import (
 	"github.com/torrflix/torrflix/internal/engine"
 	"github.com/torrflix/torrflix/internal/meta"
 	"github.com/torrflix/torrflix/internal/search"
+	"github.com/torrflix/torrflix/internal/store"
 )
 
 // problem builds an RFC 9457 problem with a machine-readable type.
@@ -31,6 +32,8 @@ func mapErr(err error) error {
 		return problem(http.StatusNotFound, "file-not-found", "File not found in this torrent.")
 	case errors.Is(err, engine.ErrSuspended):
 		return problem(http.StatusServiceUnavailable, "interface-down", "The configured torrent network interface is down; torrents are waiting for it.")
+	case store.IsNotFound(err):
+		return problem(http.StatusNotFound, "not-found", "Not found.")
 	case meta.IsNotFound(err):
 		return problem(http.StatusNotFound, "title-not-found", "Title not found.")
 	}

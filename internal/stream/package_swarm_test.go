@@ -22,9 +22,9 @@ import (
 	"github.com/anacrolix/torrent/metainfo"
 	"github.com/anacrolix/torrent/storage"
 
-	"github.com/torrflix/torrflix/internal/db"
 	"github.com/torrflix/torrflix/internal/engine"
 	"github.com/torrflix/torrflix/internal/events"
+	"github.com/torrflix/torrflix/internal/store"
 )
 
 // TORRFLIX_TEST_MKV=/path/to/file.mkv streams the file over a local swarm and
@@ -76,16 +76,13 @@ func TestPackagedHLSOverASwarm(t *testing.T) {
 
 	// A fresh engine that has none of it.
 	root := t.TempDir()
-	d, err := db.OpenMemory()
+	d, err := store.OpenTemp(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
-	if err := d.Migrate(ctx, "test"); err != nil {
-		t.Fatal(err)
-	}
 	eng := engine.New(engine.Config{DataDir: filepath.Join(root, "data"), DownloadsDir: filepath.Join(root, "dl"), PlaysCacheMax: 8 << 30,
-		MaxConnections: 50, MetadataTimeout: 20 * time.Second, ListenHost: "127.0.0.1"}, d.Client, events.NewBroker(), nil, nil)
+		MaxConnections: 50, MetadataTimeout: 20 * time.Second, ListenHost: "127.0.0.1"}, d, events.NewBroker(), nil, nil)
 	if err := eng.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +96,7 @@ func TestPackagedHLSOverASwarm(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	h := &Handler{Eng: eng, DB: d.Client, Signer: NewSigner([]byte("0123456789abcdef0123456789abcdef")),
+	h := &Handler{Eng: eng, DB: d, Signer: NewSigner([]byte("0123456789abcdef0123456789abcdef")),
 		Log: slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))}
 	mux := http.NewServeMux()
 	h.Register(mux)

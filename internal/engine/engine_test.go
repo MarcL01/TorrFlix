@@ -17,9 +17,9 @@ import (
 	"github.com/anacrolix/torrent/metainfo"
 	"github.com/anacrolix/torrent/storage"
 
-	"github.com/torrflix/torrflix/internal/db"
 	"github.com/torrflix/torrflix/internal/dto"
 	"github.com/torrflix/torrflix/internal/events"
+	"github.com/torrflix/torrflix/internal/store"
 )
 
 type fixture struct {
@@ -84,18 +84,15 @@ func newFixture(t *testing.T, seedFile string, withSeeder bool) *fixture {
 		f.hash = mi.HashInfoBytes().HexString()
 		f.magnet = fmt.Sprintf("magnet:?xt=urn:btih:%s&dn=%s&x.pe=127.0.0.1:%d", f.hash, seedFile, f.tcpPort)
 	}
-	d, err := db.OpenMemory()
+	d, err := store.OpenTemp(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
-	if err := d.Migrate(context.Background(), "test"); err != nil {
-		t.Fatal(err)
-	}
 	f.bus = events.NewBroker()
 	f.dl = filepath.Join(root, "downloads")
 	f.eng = New(Config{DataDir: filepath.Join(root, "data"), DownloadsDir: f.dl, PlaysCacheMax: 1 << 30, MaxConnections: 50,
-		DHT: false, PEX: false, MetadataTimeout: 20 * time.Second, ListenHost: "127.0.0.1"}, d.Client, f.bus, nil, nil)
+		DHT: false, PEX: false, MetadataTimeout: 20 * time.Second, ListenHost: "127.0.0.1"}, d, f.bus, nil, nil)
 	if err := f.eng.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}

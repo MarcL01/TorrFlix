@@ -1,4 +1,4 @@
-// Package settings stores typed runtime settings (edited in the UI) in the Setting table.
+// Package settings stores typed runtime settings (edited in the UI) in the settings bucket.
 package settings
 
 import (
@@ -7,8 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 
-	"github.com/torrflix/torrflix/ent"
-	entsetting "github.com/torrflix/torrflix/ent/setting"
+	"github.com/torrflix/torrflix/internal/store"
 )
 
 const (
@@ -33,36 +32,24 @@ type IndexerSelection struct {
 }
 
 // Store reads and writes settings.
-type Store struct{ c *ent.Client }
+type Store struct{ kv *store.KV[json.RawMessage] }
 
-func New(c *ent.Client) *Store { return &Store{c} }
+func New(db *store.DB) *Store { return &Store{db.Settings} }
 
-func (s *Store) get(ctx context.Context, key string, out any) error {
-	row, err := s.c.Setting.Query().Where(entsetting.Key(key)).Only(ctx)
-	if ent.IsNotFound(err) {
-		return nil
-	}
-	if err != nil {
+func (s *Store) get(_ context.Context, key string, out any) error {
+	raw, ok, err := s.kv.Get(key)
+	if err != nil || !ok {
 		return err
 	}
-	b, err := json.Marshal(row.Value)
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(b, out)
+	return json.Unmarshal(raw, out)
 }
 
-func (s *Store) set(ctx context.Context, key string, v any) error {
+func (s *Store) set(_ context.Context, key string, v any) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
-	var m map[string]any
-	if err := json.Unmarshal(b, &m); err != nil {
-		return err
-	}
-	return s.c.Setting.Create().SetKey(key).SetValue(m).
-		OnConflictColumns(entsetting.FieldKey).UpdateNewValues().Exec(ctx)
+	return s.kv.Put(key, b)
 }
 
 func (s *Store) Prowlarr(ctx context.Context) (v ProwlarrSettings, err error) {

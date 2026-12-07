@@ -3,15 +3,13 @@ package api
 import (
 	"context"
 	"fmt"
+	"sort"
 	"sync"
 	"time"
 
-	"github.com/torrflix/torrflix/ent"
-	entprofile "github.com/torrflix/torrflix/ent/profile"
-	enttorrent "github.com/torrflix/torrflix/ent/torrent"
-	entwatch "github.com/torrflix/torrflix/ent/watchprogress"
 	"github.com/torrflix/torrflix/internal/auth"
 	"github.com/torrflix/torrflix/internal/dto"
+	"github.com/torrflix/torrflix/internal/store"
 )
 
 func proxyItem(it *dto.MetaItem) {
@@ -46,7 +44,7 @@ func (s *Server) getMeta(ctx context.Context, in *MetaPath) (*out[MetaDetail], e
 }
 
 // itemFromTorrent builds a MetaItem for rows that come from the user's own library.
-func (s *Server) itemFromTorrent(ctx context.Context, t *ent.Torrent) dto.MetaItem {
+func (s *Server) itemFromTorrent(ctx context.Context, t *store.Torrent) dto.MetaItem {
 	it := dto.MetaItem{Type: "movie", Name: t.SourceTitle, Genres: []string{}, TorrentID: &t.ID}
 	if it.Name == "" {
 		it.Name = t.Name
@@ -77,13 +75,16 @@ func (s *Server) homeCatalog(ctx context.Context, in *Empty) (*out[HomeCatalog],
 
 	// Continue watching.
 	if prof != nil {
-		wps, _ := s.DB.WatchProgress.Query().Where(entwatch.HasProfileWith(entprofile.ID(prof.ID)), entwatch.PositionSecGT(5)).
-			WithTorrent().Order(ent.Desc(entwatch.FieldUpdatedAt)).Limit(40).All(ctx)
+		wps, _ := s.DB.Progress.Filter(func(w *store.WatchProgress) bool { return w.ProfileID == prof.ID && w.PositionSec > 5 })
+		sort.SliceStable(wps, func(i, j int) bool { return wps[i].UpdatedAt.After(wps[j].UpdatedAt) })
+		if len(wps) > 40 {
+			wps = wps[:40]
+		}
 		items := []dto.MetaItem{}
 		seen := map[string]bool{} // one card per show (or per torrent without a title)
 		for _, wp := range wps {
-			t := wp.Edges.Torrent
-			if t == nil {
+			t, err := s.DB.Torrents.Get(wp.TorrentID)
+			if err != nil {
 				continue
 			}
 			key := fmt.Sprint("t", t.ID)
@@ -126,8 +127,7 @@ func (s *Server) homeCatalog(ctx context.Context, in *Empty) (*out[HomeCatalog],
 		}
 	}
 	// My downloads.
-	if rows, err := s.DB.Torrent.Query().Where(enttorrent.ModeEQ("download"), enttorrent.StatusNEQ("removed")).
-		Order(ent.Desc(enttorrent.FieldAddedAt)).Limit(20).All(ctx); err == nil && len(rows) > 0 {
+	if rows, err := s.recentDownloads(20); err == nil && len(rows) > 0 {
 		items := make([]dto.MetaItem, 0, len(rows))
 		for _, t := range rows {
 			it := s.itemFromTorrent(ctx, t)
@@ -204,4 +204,16 @@ func (s *Server) homeCatalog(ctx context.Context, in *Empty) (*out[HomeCatalog],
 		cat.Hero = &hero
 	}
 	return &out[HomeCatalog]{cat}, nil
+}
+
+// recentDownloads lists the newest downloads (not evicted plays), at most n.
+func (s *Server) recentDownloads(n int) ([]*store.Torrent, error) {
+	rows, err := s.DB.Torrents.Filter(func(t *store.Torrent) bool {
+		return t.Mode == store.ModeDownload && t.Status != store.StatusRemoved
+	})
+	sort.SliceStable(rows, func(i, j int) bool { return rows[i].AddedAt.After(rows[j].AddedAt) })
+	if len(rows) > n {
+		rows = rows[:n]
+	}
+	return rows, err
 }

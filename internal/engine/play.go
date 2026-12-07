@@ -10,10 +10,8 @@ import (
 
 	"github.com/anacrolix/torrent"
 
-	"github.com/torrflix/torrflix/ent"
-	enttorrent "github.com/torrflix/torrflix/ent/torrent"
-	enttorrentfile "github.com/torrflix/torrflix/ent/torrentfile"
 	"github.com/torrflix/torrflix/internal/media"
+	"github.com/torrflix/torrflix/internal/store"
 )
 
 // WaitMetadata blocks until the torrent's file list is known.
@@ -23,16 +21,12 @@ func (e *Engine) WaitMetadata(ctx context.Context, id int, timeout time.Duration
 	tick := time.NewTicker(200 * time.Millisecond)
 	defer tick.Stop()
 	for {
-		n, err := e.db.TorrentFile.Query().Where(enttorrentfile.HasTorrentWith(enttorrent.ID(id))).Count(ctx)
-		if err != nil {
-			return err
-		}
-		if n > 0 {
-			return nil
-		}
-		row, err := e.db.Torrent.Get(ctx, id)
+		row, err := e.db.Torrents.Get(id)
 		if err != nil {
 			return ErrNotFound
+		}
+		if len(row.Files) > 0 {
+			return nil
 		}
 		if row.Status == "error" {
 			return errors.New(row.Error)
@@ -53,24 +47,19 @@ func (e *Engine) WaitMetadata(ctx context.Context, id int, timeout time.Duration
 // Play prepares a file for streaming: selects it (and, for plays, only it), activates the
 // torrent if needed and prioritises the head and tail pieces.
 func (e *Engine) Play(ctx context.Context, id, fileIdx int) error {
-	row, err := e.db.Torrent.Query().Where(enttorrent.ID(id)).WithFiles().Only(ctx)
+	row, err := e.db.Torrents.Get(id)
 	if err != nil {
 		return ErrNotFound
 	}
-	var target *ent.TorrentFile
-	for _, f := range row.Edges.Files {
-		if f.Index == fileIdx {
-			target = f
-		}
-	}
-	if target == nil {
+	target, ok := row.File(fileIdx)
+	if !ok {
 		return ErrBadFile
 	}
-	_ = e.db.Torrent.UpdateOneID(id).SetLastAccessedAt(time.Now()).Exec(ctx)
+	_ = e.set(id, func(t *store.Torrent) { t.LastAccessedAt = time.Now() })
 	// Selection: downloads keep their selection (plus this file); plays select only this file and
 	// the small subtitle files next to it.
 	want := map[int]bool{fileIdx: true}
-	for _, f := range row.Edges.Files {
+	for _, f := range row.Files {
 		switch {
 		case row.Mode == "download" && f.Priority > 0:
 			want[f.Index] = true
@@ -81,7 +70,7 @@ func (e *Engine) Play(ctx context.Context, id, fileIdx int) error {
 		}
 	}
 	changed := false
-	for _, f := range row.Edges.Files {
+	for _, f := range row.Files {
 		if (f.Priority > 0) != want[f.Index] {
 			changed = true
 		}
@@ -100,7 +89,7 @@ func (e *Engine) Play(ctx context.Context, id, fileIdx int) error {
 	h := e.handles[id]
 	e.mu.Unlock()
 	if h == nil && !e.fileOnDisk(row, target) {
-		if err := e.db.Torrent.UpdateOneID(id).SetStatus("resolving").Exec(ctx); err != nil {
+		if err := e.setStatus(id, "resolving"); err != nil {
 			return err
 		}
 		if err := e.activate(ctx, id); err != nil {
@@ -141,7 +130,7 @@ func (e *Engine) prioritizeEnds(h *handle, fileIdx int) {
 	}
 }
 
-func (e *Engine) fileOnDisk(row *ent.Torrent, f *ent.TorrentFile) bool {
+func (e *Engine) fileOnDisk(row *store.Torrent, f *store.TorrentFile) bool {
 	if f.Size == 0 || f.BytesCompleted < f.Size {
 		return false
 	}
@@ -149,7 +138,7 @@ func (e *Engine) fileOnDisk(row *ent.Torrent, f *ent.TorrentFile) bool {
 	return err == nil
 }
 
-func (e *Engine) filePath(row *ent.Torrent, f *ent.TorrentFile) string {
+func (e *Engine) filePath(row *store.Torrent, f *store.TorrentFile) string {
 	return filepath.Join(row.SaveDir, filepath.FromSlash(f.Path))
 }
 
@@ -185,17 +174,12 @@ func (c *countedReader) Close() error {
 // OpenFile opens a torrent file for streaming: straight from disk when completed, otherwise
 // through a responsive anacrolix reader with readahead.
 func (e *Engine) OpenFile(ctx context.Context, id, fileIdx int) (*Media, error) {
-	row, err := e.db.Torrent.Query().Where(enttorrent.ID(id)).WithFiles().Only(ctx)
+	row, err := e.db.Torrents.Get(id)
 	if err != nil {
 		return nil, ErrNotFound
 	}
-	var target *ent.TorrentFile
-	for _, f := range row.Edges.Files {
-		if f.Index == fileIdx {
-			target = f
-		}
-	}
-	if target == nil {
+	target, ok := row.File(fileIdx)
+	if !ok {
 		return nil, ErrBadFile
 	}
 	e.mu.Lock()
@@ -210,7 +194,7 @@ func (e *Engine) OpenFile(ctx context.Context, id, fileIdx int) (*Media, error) 
 				if st != nil {
 					m.ModTime = st.ModTime()
 				}
-				_ = e.db.Torrent.UpdateOneID(id).SetLastAccessedAt(time.Now()).Exec(ctx)
+				_ = e.set(id, func(t *store.Torrent) { t.LastAccessedAt = time.Now() })
 				return m, nil
 			}
 		}
@@ -241,7 +225,7 @@ func (e *Engine) OpenFile(ctx context.Context, id, fileIdx int) (*Media, error) 
 	r := f.NewReader()
 	r.SetResponsive()
 	r.SetReadahead(readahead(f.Length()))
-	_ = e.db.Torrent.UpdateOneID(id).SetLastAccessedAt(time.Now()).Exec(ctx)
+	_ = e.set(id, func(t *store.Torrent) { t.LastAccessedAt = time.Now() })
 	return &Media{ReadSeekCloser: &countedReader{Reader: r, h: h}, Size: f.Length(), Name: filepath.Base(f.Path()),
 		Mime: target.Mime, ModTime: row.AddedAt}, nil
 }
@@ -268,17 +252,12 @@ type FileStatus struct {
 
 // Status reports how much of the head of a file is contiguous and playable.
 func (e *Engine) Status(ctx context.Context, id, fileIdx int) (FileStatus, error) {
-	row, err := e.db.Torrent.Query().Where(enttorrent.ID(id)).WithFiles().Only(ctx)
+	row, err := e.db.Torrents.Get(id)
 	if err != nil {
 		return FileStatus{}, ErrNotFound
 	}
-	var target *ent.TorrentFile
-	for _, f := range row.Edges.Files {
-		if f.Index == fileIdx {
-			target = f
-		}
-	}
-	if target == nil {
+	target, ok := row.File(fileIdx)
+	if !ok {
 		return FileStatus{}, ErrBadFile
 	}
 	e.mu.Lock()
