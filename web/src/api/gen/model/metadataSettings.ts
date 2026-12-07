@@ -8,6 +8,8 @@
  */
 
 export interface MetadataSettings {
+  tmdbKeyLength: number;
   tmdbKeySet: boolean;
+  traktClientIdLength: number;
   traktClientIdSet: boolean;
 }

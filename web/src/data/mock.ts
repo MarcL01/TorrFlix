@@ -57,7 +57,7 @@ const INDEXERS: Indexer[] = [
   enabledInProwlarr: i !== 5, supportsSearch: true, searchable: i !== 5, excluded: i === 2,
 }))
 
-let prowlarr = { url: 'http://prowlarr:9696', apiKeySet: true, connected: true, version: '2.3.0.5236' }
+let prowlarr = { url: 'http://prowlarr:9696', apiKeySet: true, apiKeyLength: 32, connected: true, version: '2.3.0.5236' }
 
 const QUALS = [
   { resolution: '2160p', source: 'WEB-DL', codec: 'HEVC', hdr: 'DV', audio: 'DDP5.1 Atmos', lowQuality: false },
@@ -387,7 +387,7 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       for (const i of INDEXERS) i.excluded = ex.includes(i.id)
       return INDEXERS
     }
-    if (p === '/api/settings/metadata') return { tmdbKeySet: Boolean(b.tmdbKey), traktClientIdSet: Boolean(b.traktClientId) }
+    if (p === '/api/settings/metadata') return { tmdbKeySet: Boolean(b.tmdbKey), tmdbKeyLength: String(b.tmdbKey ?? '').length, traktClientIdSet: Boolean(b.traktClientId), traktClientIdLength: String(b.traktClientId ?? '').length }
     throw new ApiError({ status: 404, title: `Mock: no route for ${method} ${p}` })
   })()
   return clone(res) as T

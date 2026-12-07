@@ -16,7 +16,7 @@ func (s *Server) prowlarrState(ctx context.Context) (ProwlarrSettings, error) {
 	if err != nil {
 		return ProwlarrSettings{}, err
 	}
-	out := ProwlarrSettings{URL: p.URL, APIKeySet: p.APIKey != ""}
+	out := ProwlarrSettings{URL: p.URL, APIKeySet: p.APIKey != "", APIKeyLength: len(p.APIKey)}
 	if p.URL != "" {
 		s.Search.Refresh(ctx)
 		st := s.Search.Status()
@@ -47,7 +47,7 @@ func (s *Server) putProwlarr(ctx context.Context, in *bodyIn[ProwlarrInput]) (*o
 	p, _ := s.Settings.Prowlarr(ctx)
 	st := s.Search.Status()
 	return &out[ProwlarrSettingsSaved]{ProwlarrSettingsSaved{
-		ProwlarrSettings: ProwlarrSettings{URL: p.URL, APIKeySet: p.APIKey != "", Connected: st.Connected, Version: st.Version, LastError: st.LastError},
+		ProwlarrSettings: ProwlarrSettings{URL: p.URL, APIKeySet: p.APIKey != "", APIKeyLength: len(p.APIKey), Connected: st.Connected, Version: st.Version, LastError: st.LastError},
 		Indexers:         nonNil(ix)}}, nil
 }
 
@@ -63,7 +63,7 @@ func (s *Server) getMetadata(ctx context.Context, in *Empty) (*out[MetadataSetti
 	if err != nil {
 		return nil, err
 	}
-	return &out[MetadataSettings]{MetadataSettings{TMDBKeySet: m.TMDBKey != "", TraktClientIDSet: m.TraktClientID != ""}}, nil
+	return &out[MetadataSettings]{metadataState(m)}, nil
 }
 
 func (s *Server) putMetadata(ctx context.Context, in *bodyIn[MetadataSettingsInput]) (*out[MetadataSettings], error) {
@@ -83,7 +83,14 @@ func (s *Server) putMetadata(ctx context.Context, in *bodyIn[MetadataSettingsInp
 	if err := s.Settings.SetMetadata(ctx, settings.MetadataSettings{TMDBKey: m.TMDBKey, TraktClientID: m.TraktClientID}); err != nil {
 		return nil, err
 	}
-	return &out[MetadataSettings]{MetadataSettings{TMDBKeySet: m.TMDBKey != "", TraktClientIDSet: m.TraktClientID != ""}}, nil
+	return &out[MetadataSettings]{metadataState(m)}, nil
+}
+
+func metadataState(m settings.MetadataSettings) MetadataSettings {
+	return MetadataSettings{
+		TMDBKeySet: m.TMDBKey != "", TMDBKeyLength: len(m.TMDBKey),
+		TraktClientIDSet: m.TraktClientID != "", TraktClientIDLength: len(m.TraktClientID),
+	}
 }
 
 func nonNil[T any](l []T) []T {

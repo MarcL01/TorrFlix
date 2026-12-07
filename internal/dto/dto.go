@@ -160,9 +160,11 @@ type ProfileSelect struct {
 type ProwlarrSettings struct {
 	URL       string `json:"url"`
 	APIKeySet bool   `json:"apiKeySet"`
-	Connected bool   `json:"connected"`
-	Version   string `json:"version,omitempty"`
-	LastError string `json:"lastError,omitempty"`
+	// The saved key itself is never returned; its length lets the UI draw a mask.
+	APIKeyLength int    `json:"apiKeyLength"`
+	Connected    bool   `json:"connected"`
+	Version      string `json:"version,omitempty"`
+	LastError    string `json:"lastError,omitempty"`
 }
 
 type ProwlarrSettingsSaved struct {
@@ -183,9 +185,12 @@ type ProwlarrTestResult struct {
 	IndexerCount *int   `json:"indexerCount,omitempty"`
 }
 
+// Keys are write-only: responses carry whether each is set and how long it is.
 type MetadataSettings struct {
-	TMDBKeySet       bool `json:"tmdbKeySet"`
-	TraktClientIDSet bool `json:"traktClientIdSet"`
+	TMDBKeySet          bool `json:"tmdbKeySet"`
+	TMDBKeyLength       int  `json:"tmdbKeyLength"`
+	TraktClientIDSet    bool `json:"traktClientIdSet"`
+	TraktClientIDLength int  `json:"traktClientIdLength"`
 }
 
 type MetadataSettingsInput struct {
