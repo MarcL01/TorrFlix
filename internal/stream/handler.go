@@ -39,6 +39,10 @@ type Handler struct {
 	Log    *slog.Logger
 	// LocalBase is the loopback base URL (http://127.0.0.1:8080) used for ffprobe.
 	LocalBase string
+
+	info infoCache
+	hls  hlsSessions
+	pkg  pkgCache
 }
 
 // Register attaches the raw routes.
@@ -48,6 +52,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /s/{token}/{name}", h.streamSigned)
 	mux.HandleFunc("GET /m3u/{file}", h.m3u)
 	mux.HandleFunc("GET /sub/{token}/{file}", h.subtitle)
+	mux.HandleFunc("GET /hls/{token}/{mode}/{file}", h.hlsServe)
 }
 
 func (h *Handler) streamCookie(w http.ResponseWriter, r *http.Request) {
@@ -351,11 +356,8 @@ func (h *Handler) Playback(ctx context.Context, userID, profileID, tid, idx int,
 		Title:     h.title(ctx, tid, v.Name),
 		Poster:    v.Poster, Background: v.Background,
 	}
-	var pi ProbeInfo
-	if h.FFmpeg != nil && h.FFmpeg.ProbePath != "" && h.LocalBase != "" {
-		pi, _ = h.FFmpeg.Probe(ctx, fmt.Sprintf("%s/s/%s/%s", h.LocalBase, tok, name))
-		pb.VideoCodec, pb.VideoBitDepth, pb.DurationSec = pi.Video, pi.BitDepth(), pi.Duration
-	}
+	pi := h.mediaInfo(ctx, tid, idx, f.Name)
+	pb.VideoCodec, pb.VideoBitDepth, pb.DurationSec = pi.Video, pi.BitDepth(), pi.Duration
 	pb.BrowserPlayable = browserPlayable(f.Name, pi)
 	if !pb.BrowserPlayable && h.FFmpeg != nil && h.FFmpeg.Available {
 		audio := "aac"
@@ -363,6 +365,13 @@ func (h *Handler) Playback(ctx context.Context, userID, profileID, tid, idx int,
 			audio = "copy" // already fine for every browser
 		}
 		pb.RemuxURL = fmt.Sprintf("/stream/%d/%d/remux.mp4?audio=%s", tid, idx, audio)
+		if pi.Duration > 0 && h.LocalBase != "" {
+			pb.HLSURL = fmt.Sprintf("/hls/%s/", tok)
+			pb.HLSCopy = len(pi.Keyframes) > 1
+		}
+	}
+	if !pb.BrowserPlayable {
+		pb.PackageURL, pb.PackageCodecs = h.pkgOffer(ctx, tid, idx, f.Name, tok, pi)
 	}
 	for _, s := range v.Files {
 		if !s.IsSubtitle {

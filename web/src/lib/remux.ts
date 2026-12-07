@@ -10,6 +10,9 @@ const canPlay = (type: string) => {
   }
 }
 
+/** Whether this browser plays HLS playlists natively (Safari, iOS). */
+export const canPlayHls = () => canPlay('application/vnd.apple.mpegurl')
+
 /** The RFC 6381 codec string of the video a remux sends, for capability checks and MSE. */
 function videoCodecString(p: Pick<Playback, 'videoCodec' | 'videoBitDepth'>, mode: VideoMode) {
   const tenBit = (p.videoBitDepth ?? (p.videoCodec === 'hevc' ? 10 : 8)) > 8

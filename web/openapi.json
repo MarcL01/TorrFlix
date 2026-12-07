@@ -727,14 +727,33 @@
             "type": "string"
           },
           "durationSec": {
-            "description": "from ffprobe; the remux stream itself carries no duration",
+            "description": "from the file header or ffprobe; the remux stream itself carries no duration",
             "format": "double",
             "type": "number"
+          },
+          "hlsCopy": {
+            "description": "keyframes are known, so HLS can pass the video through (copy/hvc1)",
+            "type": "boolean"
+          },
+          "hlsUrl": {
+            "description": "HLS base: append \u003ccopy|hvc1|h264\u003e/index.m3u8 (signed, works without cookies, e.g. AirPlay)",
+            "type": "string"
           },
           "m3uUrl": {
             "type": "string"
           },
           "mime": {
+            "type": "string"
+          },
+          "packageCodecs": {
+            "description": "RFC 6381 codecs of packageUrl: the video first, then each audio rendition (the default first)",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "packageUrl": {
+            "description": "HLS master playlist packaged without ffmpeg (original video and audio, signed); only usable if the device decodes packageCodecs",
             "type": "string"
           },
           "poster": {

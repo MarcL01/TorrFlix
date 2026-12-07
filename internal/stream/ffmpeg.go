@@ -57,12 +57,16 @@ func DetectFFmpeg(configured string) *FFmpeg {
 type ProbeInfo struct {
 	Video, Audio string
 	PixFmt       string
-	Duration     float64 // seconds; 0 when unknown
+	Depth        int       // video bit depth when the container says so (else guessed from PixFmt)
+	Duration     float64   // seconds; 0 when unknown
+	Keyframes    []float64 // video keyframe times in seconds (MKV/WebM index); nil when unknown
 }
 
-// BitDepth is the video bit depth guessed from the pixel format (0 when unknown).
+// BitDepth is the video bit depth (0 when unknown).
 func (p ProbeInfo) BitDepth() int {
 	switch {
+	case p.Depth > 0:
+		return p.Depth
 	case p.PixFmt == "":
 		return 0
 	case strings.Contains(p.PixFmt, "p10"):
@@ -131,6 +135,9 @@ type RemuxOptions struct {
 	Start    float64 // start this many seconds in
 	Video    string  // VideoCopy, VideoHVC1 or VideoH264
 	AudioAAC bool    // re-encode audio to stereo AAC (else copy it)
+	// KeepTime keeps timestamps where they are in the file (Start included)
+	// instead of starting at 0, so HLS segments land on the playlist's timeline.
+	KeepTime bool
 }
 
 // RemuxArgs builds the ffmpeg arguments for a fragmented MP4 on stdout that a
@@ -161,6 +168,17 @@ func RemuxArgs(o RemuxOptions) []string {
 	} else {
 		a = append(a, "-c:a", "copy")
 	}
-	return append(a, "-sn", "-dn", "-avoid_negative_ts", "make_zero",
-		"-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1")
+	a = append(a, "-sn", "-dn")
+	if o.KeepTime {
+		// -ss shifts the output to start at 0; shift it back. make_zero would undo that.
+		a = append(a, "-output_ts_offset", strconv.FormatFloat(o.Start, 'f', 3, 64), "-avoid_negative_ts", "make_non_negative")
+	} else {
+		a = append(a, "-avoid_negative_ts", "make_zero")
+	}
+	flags := "frag_keyframe+empty_moov+default_base_moof"
+	if o.KeepTime {
+		// Without frag_discont the muxer restarts fragment decode times at 0.
+		flags += "+frag_discont"
+	}
+	return append(a, "-movflags", flags, "-f", "mp4", "pipe:1")
 }

@@ -27,7 +27,8 @@ import { usePlayback, useSaveProgress, useTorrent } from '@/data/hooks'
 import type { Playback } from '@/data/types'
 import { cn, pct, speed } from '@/lib/format'
 import { attachMseStream, mseSupports, needsMse } from '@/lib/mse'
-import { attachRemuxClock, remuxMime, remuxSrc, videoMode } from '@/lib/remux'
+import { attachHlsJs, packagePath } from '@/lib/package'
+import { attachRemuxClock, canPlayHls, remuxMime, remuxSrc, videoMode } from '@/lib/remux'
 import { Marquee } from '@/components/Marquee'
 
 const abs = (u: string) => new URL(u, window.location.origin).toString()
@@ -130,19 +131,37 @@ export default function WatchPage() {
   const lastSave = useRef(0)
 
   const p = pb.data
-  // Files the browser can't play go through the ffmpeg remux. When the server
-  // knows the duration, the player shows the whole timeline and seeks by
+  const [webkit] = useState(needsMse)
+  // Files the browser can't open, but whose codecs it decodes (an MKV of H.264,
+  // or HEVC on Apple devices), are repackaged as HLS without ffmpeg: native on
+  // Safari/iOS, hls.js elsewhere. Full timeline, seeking, original audio.
+  const [pkgFailed, setPkgFailed] = useState(false)
+  const pkg = useMemo(() => (p && !p.browserPlayable && !pkgFailed ? packagePath(p, webkit) : undefined), [p, webkit, pkgFailed])
+  // The rest go through the ffmpeg remux, one of three ways:
+  //  - HLS (Safari/iOS, natively): a VOD playlist with the whole timeline, seeking and AirPlay.
+  //  - MSE (Safari/iOS when HLS isn't offered): the live stream fed through a MediaSource.
+  //  - a plain live stream (other browsers).
+  // The last two show the whole timeline when the duration is known and seek by
   // restarting the remux at `start` (see attachRemuxClock).
-  const remux = !!p && !p.browserPlayable && !!p.remuxUrl
-  const clocked = remux && !!p.durationSec
-  // Safari/iOS can't play the live stream from a URL; it goes through MSE (lib/mse).
-  const [mse] = useState(needsMse)
+  const remux = !!p && !p.browserPlayable && !pkg && !!p.remuxUrl
+  const hlsOk = remux && webkit && !!p.hlsUrl && canPlayHls()
   const [forceH264, setForceH264] = useState(false)
+  const mode = remux ? (forceH264 ? 'h264' : videoMode(p, hlsOk ? undefined : webkit ? mseSupports : undefined)) : undefined
+  const viaHls = hlsOk && (mode === 'h264' || !!p.hlsCopy)
+  const viaMse = remux && webkit && !viaHls
+  const clocked = remux && !viaHls && !!p.durationSec
   const [seekTo, setSeekTo] = useState<number | null>(null)
   const start = clocked ? (seekTo ?? (p.resumeAt && p.resumeAt < p.durationSec! - 30 ? p.resumeAt : 0)) : 0
-  const mode = remux ? (forceH264 ? 'h264' : videoMode(p, mse ? mseSupports : undefined)) : undefined
-  const src = !p ? undefined : p.browserPlayable ? p.streamUrl : mode && remuxSrc(p, mode, start, { aac: mse })
-  const viaMse = remux && mse
+  const src = !p
+    ? undefined
+    : p.browserPlayable
+      ? p.streamUrl
+      : pkg
+        ? p.packageUrl
+        : viaHls
+          ? `${p.hlsUrl}${mode}/index.m3u8`
+          : mode && remuxSrc(p, mode, start, { aac: viaMse })
+  const pendingSeek = useRef<number | null>(null)
   const offset = useRef(0)
   const keepPaused = useRef(false)
   const resumed = useRef(false)
@@ -150,9 +169,19 @@ export default function WatchPage() {
   useLayoutEffect(() => {
     offset.current = start
     fallback.current = () => {
+      if (pkg) {
+        // The device turned the original codecs down after all: try ffmpeg.
+        const t = videoRef.current?.currentTime || null
+        pendingSeek.current = t
+        setSeekTo(t)
+        setPkgFailed(true)
+        return true
+      }
       if (!remux || mode === 'h264') return false
       // Copied video the browser turned down after all: convert it instead.
-      setSeekTo(videoRef.current?.currentTime ?? start)
+      const t = videoRef.current?.currentTime ?? start
+      if (clocked) setSeekTo(t)
+      else pendingSeek.current = t
       setForceH264(true)
       return true
     }
@@ -167,6 +196,12 @@ export default function WatchPage() {
       setSeekTo(t)
     })
   }, [p, clocked])
+
+  useEffect(() => {
+    const v = videoRef.current
+    if (!v || pkg !== 'hlsjs' || !src) return
+    return attachHlsJs(v, src, () => fallback.current() || setFailed(true))
+  }, [pkg, src])
 
   useEffect(() => {
     const v = videoRef.current
@@ -186,7 +221,9 @@ export default function WatchPage() {
     }
     const onMeta = () => {
       // A clocked remux already starts at the resume point.
-      if (!resumed.current && !clocked && p.resumeAt && p.resumeAt < v.duration - 30) v.currentTime = p.resumeAt
+      if (pendingSeek.current != null && !clocked) v.currentTime = pendingSeek.current
+      else if (!resumed.current && !clocked && p.resumeAt && p.resumeAt < v.duration - 30) v.currentTime = p.resumeAt
+      pendingSeek.current = null
       resumed.current = true
       if (keepPaused.current) v.pause()
       else v.play().catch(() => {})
@@ -236,7 +273,7 @@ export default function WatchPage() {
           <castable-video
             slot="media"
             ref={videoRef}
-            src={viaMse ? undefined : src}
+            src={viaMse || pkg === 'hlsjs' ? undefined : src}
             cast-src={abs(p.castUrl)}
             cast-content-type={p.mime}
             poster={p.background}
@@ -314,7 +351,7 @@ export default function WatchPage() {
           <Artwork src={p.background} alt="" className="absolute inset-0 size-full opacity-30" />
           <Unplayable
             p={p}
-            reason="Your browser can’t decode this file’s format (often MKV with HEVC, DTS or TrueHD audio) and ffmpeg isn’t available on the server to remux it."
+            reason="This device can’t decode this file’s video or audio (often HEVC, DTS or TrueHD) and ffmpeg isn’t available on the server to convert it."
           />
         </>
       )}

@@ -5,10 +5,12 @@ go 1.27.0
 require (
 	ariga.io/atlas v1.4.0
 	entgo.io/ent v0.14.6
+	github.com/Eyevinn/mp4ff v0.64.0
 	github.com/anacrolix/dht/v2 v2.25.0
 	github.com/anacrolix/generics v0.3.0
 	github.com/anacrolix/torrent v1.64.0
 	github.com/danielgtaylor/huma/v2 v2.41.0
+	github.com/gravity-zero/mkvgo v0.75.0
 	github.com/kardianos/service v1.3.0
 	github.com/pelletier/go-toml/v2 v2.4.3
 	golang.org/x/crypto v0.60.0

@@ -132,11 +132,14 @@ instead: `sudo usermod -aG media torrflix`. The group also needs write access.
   one `KEY=value` per line. The unit reads that file if it exists, even on Debian/Ubuntu. Restart
   after editing it.
 - To change the unit's flags, `uninstall` and `install` again; editing the unit by hand also works.
-- Optional: install `ffmpeg` (`sudo apt install ffmpeg`) so files browsers can't play natively
-  still stream. MKV and surround audio are repackaged on the fly, which costs almost nothing.
-  Video the browser can't decode, like x265/HEVC in Firefox or most Linux browsers, is converted
-  to H.264 while you watch. That takes real CPU: a recent x86 handles 1080p easily, a Raspberry Pi
-  doesn't. Restart TorrFlix after installing it.
+- MKV files whose video and audio your device can decode play without ffmpeg: TorrFlix
+  repackages them as HLS itself, keeping the original audio (5.1 included) and the embedded
+  subtitles. That covers H.264 MKVs in any browser, and HEVC with Dolby Digital (Plus) on
+  iPhone, iPad, Safari and Apple TV over AirPlay.
+- Optional: install `ffmpeg` (`sudo apt install ffmpeg`) for the rest: video the device can't
+  decode, like x265/HEVC in Firefox or most Linux browsers, is converted to H.264 while you watch,
+  and audio it can't play (DTS, TrueHD) is converted to AAC. Converting video takes real CPU: a
+  recent x86 handles 1080p easily, a Raspberry Pi doesn't. Restart TorrFlix after installing it.
 
 </details>
 
@@ -247,7 +250,7 @@ environment variable `TORRFLIX_<SECTION>_<KEY>` (e.g. `TORRFLIX_TORRENT_INTERFAC
 | `torrent.max_connections` | `200` | Peer connections per torrent |
 | `torrent.download_rate_limit` | empty | e.g. `10MiB` (per second); empty = unlimited |
 | `torrent.dht`, `torrent.pex` | `true` | Peer discovery |
-| `ffmpeg.path` | empty | ffmpeg for files browsers can't play (repackaged, or converted to H.264 when the browser can't decode the video); looked up on `PATH` when empty, with `ffprobe` next to it |
+| `ffmpeg.path` | empty | ffmpeg for files the device can't decode (video converted to H.264, audio to AAC); looked up on `PATH` when empty, with `ffprobe` next to it. Not needed for MKVs the device can decode |
 
 There is no inbound listen port: TorrFlix only makes outbound peer connections.
 
