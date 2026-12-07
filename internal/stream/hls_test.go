@@ -528,6 +528,24 @@ func waitFile(t *testing.T, path string) {
 	}
 }
 
+// waitSettled waits until the session's ffmpeg run has ended and every segment
+// it made is on disk. The writes run in the background in no particular
+// order: the last segment's file can appear before earlier ones.
+func waitSettled(t *testing.T, s *hlsSession) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		s.mu.Lock()
+		settled := s.prod != nil && s.prod.done && len(s.unsaved) == 0
+		s.mu.Unlock()
+		if settled {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("conversion never settled")
+		}
+	}
+}
+
 func TestHLSDiskCacheFillsTheWholeFileAndSkipsWhatIsThere(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "ih", "0-h264")
 	// 600 s: 100 segments. One request at the start converts all of them into
@@ -537,6 +555,7 @@ func TestHLSDiskCacheFillsTheWholeFileAndSkipsWhatIsThere(t *testing.T) {
 	if _, err := s.segment(context.Background(), 0); err != nil {
 		t.Fatal(err)
 	}
+	waitSettled(t, s)
 	waitFile(t, filepath.Join(dir, "99.m4s"))
 	if got := launches.list(); !slices.Equal(got, []int{0}) {
 		t.Fatalf("ffmpeg runs %v; want one from 0", got)
@@ -553,14 +572,8 @@ func TestHLSDiskCacheFillsTheWholeFileAndSkipsWhatIsThere(t *testing.T) {
 	if _, err := again.segment(context.Background(), 0); err != nil {
 		t.Fatal(err)
 	}
+	waitSettled(t, again) // ends at 40, where the cached rest begins
 	waitFile(t, filepath.Join(dir, "39.m4s"))
-	time.Sleep(100 * time.Millisecond)
-	again.mu.Lock()
-	done := again.prod.done
-	again.mu.Unlock()
-	if !done {
-		t.Fatal("ffmpeg kept converting segments already in the cache")
-	}
 	if got := launches2.list(); !slices.Equal(got, []int{0}) {
 		t.Fatalf("ffmpeg runs %v; want one from 0", got)
 	}
@@ -575,6 +588,7 @@ func TestHLSDiskCacheFillsTheWholeFileAndSkipsWhatIsThere(t *testing.T) {
 	if _, err := third.segment(context.Background(), 45); err != nil {
 		t.Fatal(err)
 	}
+	waitSettled(t, third)
 	waitFile(t, filepath.Join(dir, "60.m4s"))
 	// 45 comes from the cache, and ffmpeg starts on the hole right after it.
 	if got := launches3.list(); !slices.Equal(got, []int{50}) {
