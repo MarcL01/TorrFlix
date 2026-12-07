@@ -134,7 +134,7 @@ func (s *Server) search(ctx context.Context, in *searchIn) (*out[SearchResult], 
 	if !s.Search.Configured(ctx) {
 		return nil, mapErr(search.ErrNotConfigured)
 	}
-	res, err := s.Search.Search(ctx, search.SearchRequest{Query: strings.TrimSpace(in.Q), Type: in.Type, IndexerIDs: in.IndexerIDs})
+	res, err := s.Search.Search(ctx, search.SearchRequest{Query: strings.TrimSpace(in.Q), Type: in.Type, IndexerIDs: in.IndexerIDs, Source: search.Source(in.Source)})
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -146,7 +146,7 @@ func (s *Server) metaReleases(ctx context.Context, in *releasesIn) (*out[SearchR
 	if !s.Search.Configured(ctx) {
 		return nil, mapErr(search.ErrNotConfigured)
 	}
-	res, err := s.Search.TitleReleases(ctx, in.Type, in.IMDbID, in.Season, in.Episode)
+	res, err := s.Search.TitleReleases(ctx, in.Type, in.IMDbID, in.Season, in.Episode, search.Source(in.Source))
 	if err != nil {
 		return nil, mapErr(err)
 	}

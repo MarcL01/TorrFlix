@@ -46,6 +46,7 @@ type searchIn struct {
 	Q          string `query:"q" minLength:"1" doc:"Search text."`
 	Type       string `query:"type" enum:"all,movie,series" default:"all"`
 	IndexerIDs []int  `query:"indexerIds" explode:"true" doc:"Explicit Prowlarr indexer ids (subset)."`
+	Source     string `query:"source" enum:"auto,cache,refresh" default:"auto" doc:"auto: the saved results of this search if there are any, else ask Prowlarr. cache: saved results only. refresh: ask Prowlarr again."`
 }
 
 type MetaPath struct {
@@ -55,8 +56,9 @@ type MetaPath struct {
 
 type releasesIn struct {
 	MetaPath
-	Season  int `query:"season" minimum:"0" doc:"0 or omitted = unset."`
-	Episode int `query:"episode" minimum:"0" doc:"0 or omitted = unset."`
+	Season  int    `query:"season" minimum:"0" doc:"0 or omitted = unset."`
+	Episode int    `query:"episode" minimum:"0" doc:"0 or omitted = unset."`
+	Source  string `query:"source" enum:"auto,cache,refresh" default:"auto" doc:"auto: the saved results of this search if there are any, else ask Prowlarr. cache: saved results only. refresh: ask Prowlarr again."`
 }
 
 type listTorrentsIn struct {
@@ -141,6 +143,7 @@ func (s *Server) Register(api huma.API) {
 	huma.Register(api, op("GET", "/api/catalog/home", "get-home-catalog", tagCatalog, "Home page rows"), s.homeCatalog)
 	huma.Register(api, op("GET", "/api/meta/{type}/{imdbId}", "get-meta", tagMeta, "Title details"), s.getMeta)
 	huma.Register(api, op("GET", "/api/meta/{type}/{imdbId}/releases", "get-meta-releases", tagMeta, "Releases scoped to a title"), s.metaReleases)
+	huma.Register(api, op("GET", "/api/meta/{type}/{imdbId}/library", "get-meta-library", tagMeta, "What the library holds of a title, with the profile's progress"), s.metaLibrary)
 
 	// torrents
 	huma.Register(api, op("POST", "/api/torrents", "add-torrent", tagTorrents, "Add a torrent (idempotent by info hash)"), s.addTorrent)

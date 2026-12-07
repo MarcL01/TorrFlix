@@ -1,41 +1,76 @@
 import { Button, Chip, ListBox, Select, Spinner, toast } from '@heroui/react'
-import { ArrowLeft, Layers, Play, RotateCcw, SearchX, Star } from 'lucide-react'
+import { ArrowLeft, HardDriveDownload, ListVideo, Layers, Play, RotateCcw, Search, SearchX, Star } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { Artwork, TitleLogo } from '@/components/Artwork'
 import { ReleaseList } from '@/components/ReleaseList'
 import { EmptyState, ErrorState } from '@/components/States'
-import { useAddTorrent, useMeta, useTitleReleases } from '@/data/hooks'
-import type { Episode, MetaType } from '@/data/types'
-import { cn } from '@/lib/format'
-import { bestRelease } from '@/lib/media'
+import { useAddTorrent, useMeta, useResearchReleases, useTitleLibrary, useTitleReleases } from '@/data/hooks'
+import type { Episode, LibraryEntry, MetaType } from '@/data/types'
+import { agoLong, cn, eta, pct } from '@/lib/format'
+import { bestRelease, episodeLabel, nextEpisode, watchHref } from '@/lib/media'
 import { Marquee } from '@/components/Marquee'
 
-function EpisodeRow({ ep, season, active, onSelect }: { ep: Episode; season: number; active: boolean; onSelect: () => void }) {
+/** How far into an entry, 0..1 (a finished one counts as whole). */
+const progressOf = (e?: LibraryEntry) => (!e ? 0 : e.finished ? 1 : e.durationSec > 0 ? Math.min(1, e.positionSec / e.durationSec) : 0)
+
+function EpisodeRow({
+  ep,
+  season,
+  active,
+  entry,
+  onSelect,
+  onPlay,
+}: {
+  ep: Episode
+  season: number
+  active: boolean
+  entry?: LibraryEntry
+  onSelect: () => void
+  onPlay: () => void
+}) {
+  const prog = progressOf(entry)
+  const status = [
+    entry?.finished ? 'Watched' : prog > 0 && entry ? `${eta(entry.durationSec - entry.positionSec)} left` : null,
+    entry?.downloaded ? 'Downloaded' : null,
+  ].filter(Boolean)
   return (
-    <button
-      type="button"
+    // The thumbnail plays the episode; the rest of the row picks it (and shows its sources).
+    <div
       onClick={onSelect}
-      aria-pressed={active}
       className={cn(
-        'group grid w-full grid-cols-[2rem_8rem_1fr] items-center gap-4 rounded-xl border px-3 py-3 text-left transition-colors sm:grid-cols-[2.5rem_10rem_1fr]',
+        'group grid w-full cursor-pointer grid-cols-[2rem_8rem_1fr] items-center gap-4 rounded-xl border px-3 py-3 text-left transition-colors sm:grid-cols-[2.5rem_10rem_1fr]',
         active ? 'border-white/20 bg-surface-secondary' : 'border-transparent hover:bg-surface',
       )}
     >
       <span className={cn('text-center text-2xl font-bold tabular-nums', active ? 'text-white' : 'text-muted')}>{ep.episode}</span>
-      <div className="relative">
+      <button
+        type="button"
+        aria-label={`Play ${episodeLabel(season, ep.episode)}${entry && prog > 0 && !entry.finished ? ' (resume)' : ''}`}
+        onClick={(e) => {
+          e.stopPropagation()
+          onPlay()
+        }}
+        className="group/thumb relative block rounded-md outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+      >
         <Artwork src={ep.thumbnail} alt={`S${season}E${ep.episode}`} className="aspect-video w-full rounded-md" />
-        <span className="absolute inset-0 grid place-items-center opacity-0 transition-opacity group-hover:opacity-100">
+        <span className="absolute inset-0 grid place-items-center opacity-0 transition-opacity group-hover/thumb:opacity-100 group-focus-visible/thumb:opacity-100">
           <span className="grid size-9 place-items-center rounded-full border border-white/80 bg-black/60">
             <Play className="ml-0.5 size-4 fill-white text-white" />
           </span>
         </span>
-      </div>
-      <div className="min-w-0 space-y-1">
+        {prog > 0 && (
+          <span className="absolute inset-x-1.5 bottom-1.5 h-1 overflow-hidden rounded-full bg-black/60">
+            <span className="block h-full rounded-full bg-accent" style={{ width: pct(prog) }} />
+          </span>
+        )}
+      </button>
+      <button type="button" onClick={onSelect} aria-pressed={active} className="min-w-0 space-y-1 text-left outline-none focus-visible:underline">
         <Marquee className="font-semibold">{ep.name}</Marquee>
+        {status.length > 0 && <p className="text-xs font-medium text-accent">{status.join(' · ')}</p>}
         {ep.overview && <p className="line-clamp-2 text-sm text-muted">{ep.overview}</p>}
-      </div>
-    </button>
+      </button>
+    </div>
   )
 }
 
@@ -47,11 +82,27 @@ export default function TitlePage() {
   const d = meta.data
   const isSeries = type === 'series'
 
-  // User's pick; until they choose, default to the first season's first episode.
+  // What is already in the library and how far this profile got.
+  const lib = useTitleLibrary(type, id)
+  const entries = useMemo(() => lib.data?.entries ?? [], [lib.data])
+  const resume = lib.data?.resume
+  // Where a series opens: the episode being watched, or the next one after a finished one.
+  const landing = useMemo(() => {
+    if (!isSeries || !d || !resume?.season || !resume.episode) return undefined
+    const here = { season: resume.season, episode: resume.episode }
+    return resume.finished ? (nextEpisode(d.seasons, here.season, here.episode) ?? here) : here
+  }, [isSeries, d, resume])
+
+  // User's pick; until they choose, the landing episode, else the first season's first episode.
   // episode === undefined means "full season" (packs).
   const [pick, setPick] = useState<{ season: number; episode?: number } | null>(null)
-  const season = isSeries ? (pick?.season ?? d?.seasons[0]?.number ?? (d ? 1 : undefined)) : undefined
-  const episode = isSeries ? (pick ? pick.episode : 1) : undefined
+  const firstSeason = d?.seasons.find((s) => s.number > 0)?.number ?? d?.seasons[0]?.number
+  const season = isSeries ? (pick?.season ?? landing?.season ?? firstSeason ?? (d ? 1 : undefined)) : undefined
+  const episode = isSeries ? (pick ? pick.episode : (landing?.episode ?? 1)) : undefined
+  const entryFor = (s?: number, e?: number) => entries.find((x) => x.season === s && x.episode === e)
+  // The library's copy of what is selected (a film's, or the selected episode's).
+  const sel = isSeries ? (episode != null ? entryFor(season, episode) : undefined) : entries[0]
+  const resumable = !!sel && sel.positionSec > 5 && !sel.finished
   const setSeason = (s: number) => setPick({ season: s, episode: 1 })
   const setEpisode = (e?: number) => {
     if (season == null) return
@@ -61,7 +112,16 @@ export default function TitlePage() {
       requestAnimationFrame(() => sourcesRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }
 
-  const releases = useTitleReleases(type, id, isSeries ? season : undefined, isSeries ? episode : undefined, !isSeries || season != null)
+  // Wait for the library so the search is for the episode the page lands on.
+  // What the library already has plays from there: Prowlarr is only asked
+  // for more sources on request (saved results still show).
+  const sSeason = isSeries ? season : undefined
+  const sEpisode = isSeries ? episode : undefined
+  const releases = useTitleReleases(type, id, sSeason, sEpisode, (!isSeries || season != null) && !lib.isPending, !!sel)
+  const research = useResearchReleases(type, id, sSeason, sEpisode)
+  const searched = !!releases.data?.searchedAt
+  const searchAgain = () =>
+    research.mutate(undefined, { onError: (e) => toast('Search failed', { description: e.message, variant: 'danger' }) })
   const list = useMemo(() => releases.data?.titles.flatMap((t) => t.releases) ?? [], [releases.data])
   const best = bestRelease(list)
   const add = useAddTorrent()
@@ -81,19 +141,39 @@ export default function TitlePage() {
     )
   }
 
-  // Billboard "Play" lands here with ?play=1 → auto-start once sources are in.
+  // What is in the library plays from there (resuming); anything else from the best source.
+  const play = () => (sel ? navigate(watchHref(sel, sel.finished)) : playBest())
+
+  // An episode's thumbnail plays it: from the library, else once its sources are in.
+  const wantPlay = useRef(false)
+  const playEpisode = (e: number) => {
+    if (season == null) return
+    const en = entryFor(season, e)
+    if (en) {
+      navigate(watchHref(en, en.finished))
+      return
+    }
+    setPick({ season, episode: e })
+    wantPlay.current = true
+  }
+
+  // Billboard "Play" lands here with ?play=1 → auto-start once the library (and, if needed, sources) are in.
   const autoplayed = useRef(false)
   useEffect(() => {
-    if (params.get('play') === '1' && best && !autoplayed.current) {
+    if (lib.isPending) return
+    if (params.get('play') === '1' && !autoplayed.current && (sel || (best && !releases.isFetching))) {
       autoplayed.current = true
       setParams((p) => {
         p.delete('play')
         return p
       }, { replace: true })
-      playBest()
+      play()
+    } else if (wantPlay.current && releases.status !== 'pending' && !releases.isFetching) {
+      wantPlay.current = false
+      playBest() // or, with no sources (or no search), scroll to them
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [best, params])
+  }, [best, params, lib.isPending, releases.status, releases.isFetching])
 
   if (meta.isLoading)
     return (
@@ -104,7 +184,8 @@ export default function TitlePage() {
   if (meta.error || !d) return <ErrorState className="pt-40" error={meta.error} onRetry={() => meta.refetch()} />
 
   const seasonObj = d.seasons.find((s) => s.number === season)
-  const epLabel = isSeries && season != null ? (episode != null ? `S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}` : `Season ${season}`) : ''
+  const epLabel = isSeries && season != null ? (episode != null ? episodeLabel(season, episode) : `Season ${season}`) : ''
+  const toSources = () => sourcesRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 
   return (
     <div className="pb-24">
@@ -142,17 +223,47 @@ export default function TitlePage() {
               </p>
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-3 pt-1">
-            <Button size="lg" className="min-w-36 bg-white px-7 text-base font-bold text-black hover:bg-white/80" onPress={playBest} isDisabled={releases.isLoading || add.isPending}>
-              {add.isPending || releases.isLoading ? <Spinner size="sm" color="current" /> : <Play className="size-6 fill-current" />}
-              {releases.isLoading ? 'Finding sources' : best ? `Play${epLabel ? ` ${epLabel}` : ''}` : 'Choose source'}
-            </Button>
-            {best && (
-              <span className="text-xs text-white/60">
-                Best match: {best.quality.resolution ?? 'unknown'} · {best.seeders} seeders
-              </span>
-            )}
-          </div>
+          {sel ? (
+            <div className="space-y-3 pt-1">
+              <div className="flex flex-wrap items-center gap-3">
+                <Button size="lg" className="min-w-36 bg-white px-7 text-base font-bold text-black hover:bg-white/80" onPress={play}>
+                  <Play className="size-6 fill-current" />
+                  {resumable ? 'Resume' : 'Play'}
+                  {epLabel ? ` ${epLabel}` : ''}
+                </Button>
+                {resumable && (
+                  <Button size="lg" variant="secondary" className="bg-white/20 font-semibold text-white backdrop-blur hover:bg-white/30" onPress={() => navigate(watchHref(sel, true))}>
+                    <RotateCcw className="size-5" /> Start over
+                  </Button>
+                )}
+                <Button size="lg" variant="ghost" className="font-semibold text-white hover:bg-white/10" onPress={toSources}>
+                  <ListVideo className="size-5" /> Sources
+                </Button>
+              </div>
+              {resumable ? (
+                <div className="flex items-center gap-3 text-sm text-white/75">
+                  <span className="h-1 w-40 overflow-hidden rounded-full bg-white/25">
+                    <span className="block h-full rounded-full bg-accent" style={{ width: pct(progressOf(sel)) }} />
+                  </span>
+                  {sel.durationSec > 0 && <span>{eta(sel.durationSec - sel.positionSec)} left</span>}
+                </div>
+              ) : (
+                <p className="text-xs text-white/60">{sel.finished ? 'Watched' : sel.downloaded ? 'Downloaded' : 'In your library'}</p>
+              )}
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <Button size="lg" className="min-w-36 bg-white px-7 text-base font-bold text-black hover:bg-white/80" onPress={playBest} isDisabled={releases.isLoading || add.isPending}>
+                {add.isPending || releases.isLoading ? <Spinner size="sm" color="current" /> : <Play className="size-6 fill-current" />}
+                {releases.isLoading ? 'Finding sources' : best ? `Play${epLabel ? ` ${epLabel}` : ''}` : 'Choose source'}
+              </Button>
+              {best && (
+                <span className="text-xs text-white/60">
+                  Best match: {best.quality.resolution ?? 'unknown'} · {best.seeders} seeders
+                </span>
+              )}
+            </div>
+          )}
         </div>
       </section>
 
@@ -202,7 +313,15 @@ export default function TitlePage() {
             </button>
             <div className="space-y-1">
               {seasonObj?.episodes.map((ep) => (
-                <EpisodeRow key={ep.episode} ep={ep} season={season!} active={episode === ep.episode} onSelect={() => setEpisode(ep.episode)} />
+                <EpisodeRow
+                  key={ep.episode}
+                  ep={ep}
+                  season={season!}
+                  active={episode === ep.episode}
+                  entry={entryFor(season, ep.episode)}
+                  onSelect={() => setEpisode(ep.episode)}
+                  onPlay={() => playEpisode(ep.episode)}
+                />
               ))}
             </div>
           </section>
@@ -215,11 +334,15 @@ export default function TitlePage() {
                 Sources {epLabel && <span className="text-muted">· {epLabel}</span>}
               </h2>
               <p className="text-sm text-muted">
-                {releases.data
-                  ? `${list.length} from Prowlarr · ${(releases.data.tookMs / 1000).toFixed(1)}s`
-                  : releases.error
-                    ? 'Search unavailable'
-                    : 'Searching Prowlarr…'}
+                {research.isPending
+                  ? 'Searching Prowlarr…'
+                  : releases.data?.searchedAt
+                    ? `${list.length} from Prowlarr · ${releases.data.cached ? `results from ${agoLong(releases.data.searchedAt)}` : 'just now'}`
+                    : releases.data
+                      ? 'In your library · not searched'
+                      : releases.error
+                        ? 'Search unavailable'
+                        : 'Searching Prowlarr…'}
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -228,20 +351,34 @@ export default function TitlePage() {
                   {releases.data.indexerErrors.length} indexer{releases.data.indexerErrors.length > 1 ? 's' : ''} failed
                 </Chip>
               ) : null}
-              <Button size="sm" variant="ghost" onPress={() => releases.refetch()} isDisabled={releases.isFetching}>
-                <RotateCcw className={cn('size-4', releases.isFetching && 'animate-spin')} /> Refresh
-              </Button>
+              {(searched || releases.error) && (
+                <Button size="sm" variant="ghost" onPress={searchAgain} isDisabled={releases.isFetching || research.isPending}>
+                  <RotateCcw className={cn('size-4', research.isPending && 'animate-spin')} /> Search again
+                </Button>
+              )}
             </div>
           </div>
           <div className="rounded-2xl bg-surface/60 p-1 ring-1 ring-white/5">
-            {releases.isLoading ? (
+            {releases.isLoading || (research.isPending && !searched) ? (
               <div className="space-y-2 p-3">
                 {Array.from({ length: 5 }, (_, i) => (
                   <div key={i} className="h-16 rounded-lg skeleton-shine" />
                 ))}
               </div>
             ) : releases.error ? (
-              <ErrorState error={releases.error} onRetry={() => releases.refetch()} />
+              <ErrorState error={releases.error} onRetry={searchAgain} />
+            ) : !searched ? (
+              <EmptyState
+                icon={HardDriveDownload}
+                title="Already in your library"
+                action={
+                  <Button size="sm" onPress={searchAgain}>
+                    <Search className="size-4" /> Find more sources
+                  </Button>
+                }
+              >
+                Play it from above. Want another copy, or a better one? Search your indexers.
+              </EmptyState>
             ) : (
               <ReleaseList
                 releases={list}

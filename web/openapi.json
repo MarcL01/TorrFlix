@@ -473,6 +473,57 @@
         ],
         "type": "object"
       },
+      "LibraryEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "downloaded": {
+            "description": "the whole file is on disk",
+            "type": "boolean"
+          },
+          "durationSec": {
+            "format": "double",
+            "type": "number"
+          },
+          "episode": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "fileIndex": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "finished": {
+            "description": "watched to (nearly) the end",
+            "type": "boolean"
+          },
+          "positionSec": {
+            "description": "0 when not started",
+            "format": "double",
+            "type": "number"
+          },
+          "season": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "torrentId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "watchedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "torrentId",
+          "fileIndex",
+          "positionSec",
+          "durationSec",
+          "finished",
+          "downloaded"
+        ],
+        "type": "object"
+      },
       "MetaDetail": {
         "additionalProperties": false,
         "properties": {
@@ -493,6 +544,10 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "episode": {
+            "format": "int64",
+            "type": "integer"
           },
           "fileIndex": {
             "format": "int64",
@@ -526,6 +581,11 @@
           },
           "runtime": {
             "type": "string"
+          },
+          "season": {
+            "description": "Continue Watching: the episode being watched",
+            "format": "int64",
+            "type": "integer"
           },
           "seasons": {
             "items": {
@@ -576,6 +636,10 @@
           "description": {
             "type": "string"
           },
+          "episode": {
+            "format": "int64",
+            "type": "integer"
+          },
           "fileIndex": {
             "format": "int64",
             "type": "integer"
@@ -605,6 +669,11 @@
           "rating": {
             "format": "double",
             "type": "number"
+          },
+          "season": {
+            "description": "Continue Watching: the episode being watched",
+            "format": "int64",
+            "type": "integer"
           },
           "torrentId": {
             "format": "int64",
@@ -1171,6 +1240,10 @@
       "SearchResult": {
         "additionalProperties": false,
         "properties": {
+          "cached": {
+            "description": "Answered from a saved search instead of asking Prowlarr now.",
+            "type": "boolean"
+          },
           "indexerErrors": {
             "items": {
               "$ref": "#/components/schemas/IndexerError"
@@ -1178,6 +1251,11 @@
             "type": "array"
           },
           "query": {
+            "type": "string"
+          },
+          "searchedAt": {
+            "description": "When Prowlarr gave these results. Absent when source=cache had none saved (nothing was searched).",
+            "format": "date-time",
             "type": "string"
           },
           "titles": {
@@ -1202,7 +1280,8 @@
           "tookMs",
           "titles",
           "unmatched",
-          "indexerErrors"
+          "indexerErrors",
+          "cached"
         ],
         "type": "object"
       },
@@ -1485,6 +1564,25 @@
           "name",
           "genres",
           "releases"
+        ],
+        "type": "object"
+      },
+      "TitleLibrary": {
+        "additionalProperties": false,
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryEntry"
+            },
+            "type": "array"
+          },
+          "resume": {
+            "$ref": "#/components/schemas/LibraryEntry",
+            "description": "the most recently watched entry (it may be finished: then the next episode is up)"
+          }
+        },
+        "required": [
+          "entries"
         ],
         "type": "object"
       },
@@ -2575,6 +2673,60 @@
         ]
       }
     },
+    "/api/meta/{type}/{imdbId}/library": {
+      "get": {
+        "operationId": "get-meta-library",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "enum": [
+                "movie",
+                "series"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "imdbId",
+            "required": true,
+            "schema": {
+              "pattern": "^tt[0-9]+$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TitleLibrary"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "What the library holds of a title, with the profile's progress",
+        "tags": [
+          "meta"
+        ]
+      }
+    },
     "/api/meta/{type}/{imdbId}/releases": {
       "get": {
         "operationId": "get-meta-releases",
@@ -2622,6 +2774,22 @@
               "format": "int64",
               "minimum": 0,
               "type": "integer"
+            }
+          },
+          {
+            "description": "auto: the saved results of this search if there are any, else ask Prowlarr. cache: saved results only. refresh: ask Prowlarr again.",
+            "explode": false,
+            "in": "query",
+            "name": "source",
+            "schema": {
+              "default": "auto",
+              "description": "auto: the saved results of this search if there are any, else ask Prowlarr. cache: saved results only. refresh: ask Prowlarr again.",
+              "enum": [
+                "auto",
+                "cache",
+                "refresh"
+              ],
+              "type": "string"
             }
           }
         ],
@@ -2992,6 +3160,22 @@
                 "type": "integer"
               },
               "type": "array"
+            }
+          },
+          {
+            "description": "auto: the saved results of this search if there are any, else ask Prowlarr. cache: saved results only. refresh: ask Prowlarr again.",
+            "explode": false,
+            "in": "query",
+            "name": "source",
+            "schema": {
+              "default": "auto",
+              "description": "auto: the saved results of this search if there are any, else ask Prowlarr. cache: saved results only. refresh: ask Prowlarr again.",
+              "enum": [
+                "auto",
+                "cache",
+                "refresh"
+              ],
+              "type": "string"
             }
           }
         ],

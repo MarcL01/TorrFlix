@@ -80,20 +80,39 @@ func (s *Server) homeCatalog(ctx context.Context, in *Empty) (*out[HomeCatalog],
 		wps, _ := s.DB.WatchProgress.Query().Where(entwatch.HasProfileWith(entprofile.ID(prof.ID)), entwatch.PositionSecGT(5)).
 			WithTorrent().Order(ent.Desc(entwatch.FieldUpdatedAt)).Limit(40).All(ctx)
 		items := []dto.MetaItem{}
-		seen := map[int]bool{}
+		seen := map[string]bool{} // one card per show (or per torrent without a title)
 		for _, wp := range wps {
 			t := wp.Edges.Torrent
-			if t == nil || seen[t.ID] {
+			if t == nil {
 				continue
 			}
-			if wp.DurationSec > 0 && wp.PositionSec > wp.DurationSec-60 {
-				continue // finished
+			key := fmt.Sprint("t", t.ID)
+			if t.ImdbID != nil {
+				key = *t.ImdbID
 			}
-			seen[t.ID] = true
+			if seen[key] {
+				continue // an older position in the same show
+			}
+			seen[key] = true
 			it := s.itemFromTorrent(ctx, t)
 			fi := wp.FileIndex
 			it.FileIndex = &fi
-			if wp.DurationSec > 0 {
+			finished := wp.DurationSec > 0 && wp.PositionSec > wp.DurationSec-60
+			if it.Type == "series" {
+				if se, ep := s.fileEpisode(ctx, t, fi); ep > 0 {
+					if finished {
+						// Watched to the end: the card offers the next episode, if there is one.
+						if se, ep, finished = s.nextEpisode(ctx, it.IMDbID, se, ep); !finished {
+							it.TorrentID, it.FileIndex = nil, nil
+						}
+					}
+					it.Season, it.Episode = &se, &ep
+				}
+			}
+			if finished {
+				continue
+			}
+			if wp.DurationSec > 0 && it.TorrentID != nil {
 				p := wp.PositionSec / wp.DurationSec
 				it.Progress = &p
 			}

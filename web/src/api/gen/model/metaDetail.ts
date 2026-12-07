@@ -15,6 +15,7 @@ export interface MetaDetail {
   cast: string[];
   description?: string;
   director: string[];
+  episode?: number;
   fileIndex?: number;
   genres: string[];
   imdbId: string;
@@ -24,6 +25,8 @@ export interface MetaDetail {
   progress?: number;
   rating?: number;
   runtime?: string;
+  /** Continue Watching: the episode being watched */
+  season?: number;
   seasons: Season[];
   torrentId?: number;
   trailers: Trailer[];

@@ -11,8 +11,12 @@ import type { Release } from './release';
 import type { TitleGroup } from './titleGroup';
 
 export interface SearchResult {
+  /** Answered from a saved search instead of asking Prowlarr now. */
+  cached: boolean;
   indexerErrors: IndexerError[];
   query: string;
+  /** When Prowlarr gave these results. Absent when source=cache had none saved (nothing was searched). */
+  searchedAt?: string;
   titles: TitleGroup[];
   tookMs: number;
   unmatched: Release[];

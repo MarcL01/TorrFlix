@@ -17,6 +17,7 @@ import type {
   Release,
   ReleaseState,
   SearchResult,
+  TitleLibrary,
   SetupStatus,
   SetupInput,
   SetupResult,
@@ -35,6 +36,7 @@ export const qk = {
   home: ['home'] as const,
   search: (q: string, type: string) => ['search', q, type] as const,
   meta: (type: MetaType, id: string) => ['meta', type, id] as const,
+  library: (type: MetaType, id: string) => ['library', type, id] as const,
   releases: (type: MetaType, id: string, season?: number, episode?: number) =>
     ['releases', type, id, season ?? null, episode ?? null] as const,
   torrents: ['torrents'] as const,
@@ -192,10 +194,26 @@ export const useSystem = () =>
 export const useHome = () =>
   useQuery({ queryKey: qk.home, queryFn: () => api<HomeCatalog>('GET', '/api/catalog/home'), staleTime: 5 * 60_000 })
 
+/**
+ * Asks Prowlarr again for a search the server answers from saved results
+ * (source=refresh), and puts the fresh answer where the page reads it.
+ */
+function useResearchKey(key: readonly unknown[], url: (source: 'refresh') => string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => api<SearchResult>('GET', url('refresh')),
+    onSuccess: (d) => qc.setQueryData(key, d),
+  })
+}
+
+const searchURL = (q: string, type: 'all' | MetaType, source: string) =>
+  `/api/search?q=${encodeURIComponent(q)}&type=${type}&source=${source}`
+
+/** A text search; saved results come back if it was searched before (see `searchedAt`, `cached`). */
 export const useSearch = (q: string, type: 'all' | MetaType) =>
   useQuery({
     queryKey: qk.search(q, type),
-    queryFn: () => api<SearchResult>('GET', `/api/search?q=${encodeURIComponent(q)}&type=${type}`),
+    queryFn: () => api<SearchResult>('GET', searchURL(q, type, 'auto')),
     enabled: q.trim().length > 1,
     placeholderData: keepPreviousData,
     staleTime: 5 * 60_000,
@@ -210,21 +228,42 @@ export const useMeta = (type: MetaType, id: string) =>
     staleTime: 60 * 60_000,
   })
 
-export const useTitleReleases = (type: MetaType, id: string, season?: number, episode?: number, enabled = true) =>
+/** What the library holds of a title and how far this profile got; always fresh (it changes as you watch). */
+export const useTitleLibrary = (type: MetaType, id: string) =>
+  useQuery({
+    queryKey: qk.library(type, id),
+    queryFn: () => api<TitleLibrary>('GET', `/api/meta/${type}/${id}/library`),
+    refetchOnMount: 'always',
+  })
+
+/** Searches Prowlarr again for `useSearch(q, type)`. */
+export const useResearch = (q: string, type: 'all' | MetaType) => useResearchKey(qk.search(q, type), (s) => searchURL(q, type, s))
+
+const releasesURL = (type: MetaType, id: string, season: number | undefined, episode: number | undefined, source: string) => {
+  const p = new URLSearchParams({ source })
+  if (season != null) p.set('season', String(season))
+  if (episode != null) p.set('episode', String(episode))
+  return `/api/meta/${type}/${id}/releases?${p}`
+}
+
+/**
+ * A title's sources. Saved results come back if it was searched before;
+ * with `savedOnly` (the library already has it) Prowlarr isn't asked at all,
+ * and `searchedAt` is absent when nothing was saved.
+ */
+export const useTitleReleases = (type: MetaType, id: string, season?: number, episode?: number, enabled = true, savedOnly = false) =>
   useQuery({
     queryKey: qk.releases(type, id, season, episode),
-    queryFn: () => {
-      const p = new URLSearchParams()
-      if (season != null) p.set('season', String(season))
-      if (episode != null) p.set('episode', String(episode))
-      const qs = p.toString()
-      return api<SearchResult>('GET', `/api/meta/${type}/${id}/releases${qs ? `?${qs}` : ''}`)
-    },
+    queryFn: () => api<SearchResult>('GET', releasesURL(type, id, season, episode, savedOnly ? 'cache' : 'auto')),
     enabled,
     staleTime: 5 * 60_000,
     refetchOnWindowFocus: false,
     retry: false,
   })
+
+/** Searches Prowlarr again for `useTitleReleases(type, id, season, episode)`. */
+export const useResearchReleases = (type: MetaType, id: string, season?: number, episode?: number) =>
+  useResearchKey(qk.releases(type, id, season, episode), (s) => releasesURL(type, id, season, episode, s))
 
 /* ── Torrents ────────────────────────────────────────────── */
 

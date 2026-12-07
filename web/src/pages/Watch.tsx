@@ -20,7 +20,7 @@ import {
   MediaVolumeRange,
 } from 'media-chrome/react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { Artwork } from '@/components/Artwork'
 import { ErrorState } from '@/components/States'
 import { usePlayback, useSaveProgress, useTorrent } from '@/data/hooks'
@@ -130,7 +130,10 @@ export default function WatchPage() {
   const [failed, setFailed] = useState(false)
   const lastSave = useRef(0)
 
-  const p = pb.data
+  // ?from=start (the title page's "Start over") ignores the saved position.
+  const [search] = useSearchParams()
+  const fromStart = search.get('from') === 'start'
+  const p = useMemo(() => (pb.data && fromStart ? { ...pb.data, resumeAt: undefined } : pb.data), [pb.data, fromStart])
   const [webkit] = useState(needsMse)
   // Files the browser can't open, but whose codecs it decodes (an MKV of H.264,
   // or HEVC on Apple devices), are repackaged as HLS without ffmpeg: native on

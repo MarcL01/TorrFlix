@@ -273,6 +273,8 @@ type SearchResult struct {
 	Titles        []TitleGroup   `json:"titles"`
 	Unmatched     []Release      `json:"unmatched"`
 	IndexerErrors []IndexerError `json:"indexerErrors"`
+	SearchedAt    *time.Time     `json:"searchedAt,omitempty" doc:"When Prowlarr gave these results. Absent when source=cache had none saved (nothing was searched)."`
+	Cached        bool           `json:"cached" doc:"Answered from a saved search instead of asking Prowlarr now."`
 }
 
 // ---- catalog / meta -----------------------------------------------------
@@ -291,6 +293,29 @@ type MetaItem struct {
 	Progress    *float64 `json:"progress,omitempty"`
 	TorrentID   *int     `json:"torrentId,omitempty"`
 	FileIndex   *int     `json:"fileIndex,omitempty"`
+	Season      *int     `json:"season,omitempty" doc:"Continue Watching: the episode being watched"`
+	Episode     *int     `json:"episode,omitempty"`
+}
+
+// LibraryEntry is one video of a title that is already in the library, with
+// the active profile's progress in it.
+type LibraryEntry struct {
+	TorrentID   int        `json:"torrentId"`
+	FileIndex   int        `json:"fileIndex"`
+	Season      int        `json:"season,omitempty"`
+	Episode     int        `json:"episode,omitempty"`
+	PositionSec float64    `json:"positionSec" doc:"0 when not started"`
+	DurationSec float64    `json:"durationSec"`
+	Finished    bool       `json:"finished" doc:"watched to (nearly) the end"`
+	WatchedAt   *time.Time `json:"watchedAt,omitempty"`
+	Downloaded  bool       `json:"downloaded" doc:"the whole file is on disk"`
+}
+
+// TitleLibrary is what the library holds of a title: for a series one entry
+// per episode, for a film the best copy.
+type TitleLibrary struct {
+	Resume  *LibraryEntry  `json:"resume,omitempty" doc:"the most recently watched entry (it may be finished: then the next episode is up)"`
+	Entries []LibraryEntry `json:"entries"`
 }
 
 type CatalogRow struct {

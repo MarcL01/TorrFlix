@@ -11,6 +11,7 @@ import type { MetaItemType } from './metaItemType';
 export interface MetaItem {
   background?: string;
   description?: string;
+  episode?: number;
   fileIndex?: number;
   genres: string[];
   imdbId: string;
@@ -19,6 +20,8 @@ export interface MetaItem {
   poster?: string;
   progress?: number;
   rating?: number;
+  /** Continue Watching: the episode being watched */
+  season?: number;
   torrentId?: number;
   type: MetaItemType;
   year?: number;

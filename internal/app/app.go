@@ -104,6 +104,7 @@ func New(ctx context.Context, cfg config.Config, version string, ui fs.FS, log *
 	authSvc.SetSecret(secret)
 	metaSvc := meta.New(d.Client, st, version, filepath.Join(cfg.DataDir, "imgcache"))
 	searchSvc := search.New(d.Client, st, metaSvc, a.Bus, version)
+	searchSvc.Cache = search.NewResultCache(filepath.Join(cfg.DataDir, "searches"))
 	a.Meta, a.Search = metaSvc, searchSvc
 	metaSvc.ExtraImageHost = func(ctx context.Context) string {
 		if p, err := st.Prowlarr(ctx); err == nil && p.URL != "" {

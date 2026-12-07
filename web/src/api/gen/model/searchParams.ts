@@ -6,6 +6,7 @@
  * TorrFlix: self-hosted torrent streaming. Search is Prowlarr-only; torrents are never seeded.
  * OpenAPI spec version: dev
  */
+import type { SearchSource } from './searchSource';
 import type { SearchType } from './searchType';
 
 export type SearchParams = {
@@ -17,4 +18,6 @@ export type SearchParams = {
   type?: SearchType;
   /** Explicit Prowlarr indexer ids (subset). */
   indexerIds?: number[];
+  /** auto: the saved results of this search if there are any, else ask Prowlarr. cache: saved results only. refresh: ask Prowlarr again. */
+  source?: SearchSource;
 };

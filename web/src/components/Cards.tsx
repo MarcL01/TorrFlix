@@ -2,7 +2,7 @@ import { Check, Play, Star } from 'lucide-react'
 import { Link } from 'react-router'
 import type { MetaItem, Torrent } from '@/data/types'
 import { cn, pct } from '@/lib/format'
-import { titleHref } from '@/lib/media'
+import { episodeLabel, titleHref } from '@/lib/media'
 import { Artwork } from './Artwork'
 import { ProgressRing } from './DownloadButton'
 import { Marquee } from '@/components/Marquee'
@@ -75,9 +75,15 @@ export function PosterCard({ item, torrent, className }: { item: MetaItem; torre
   )
 }
 
-/** Landscape card with resume bar — "Continue Watching". */
+/**
+ * Landscape card with resume bar — "Continue Watching". It opens the title
+ * (resume, start over, other episodes, sources); only a torrent with no title
+ * behind it goes straight to the player.
+ */
 export function ContinueCard({ item, className }: { item: MetaItem; className?: string }) {
-  const href = item.torrentId != null ? `/watch/${item.torrentId}/${item.fileIndex ?? 0}` : titleHref(item)
+  const href = item.imdbId ? titleHref(item) : `/watch/${item.torrentId}/${item.fileIndex ?? 0}`
+  const ep = item.season != null && item.episode != null ? episodeLabel(item.season, item.episode) : ''
+  const upNext = !!ep && item.torrentId == null
   return (
     <Link
       to={href}
@@ -87,7 +93,7 @@ export function ContinueCard({ item, className }: { item: MetaItem; className?: 
         'focus-visible:ring-2 focus-visible:ring-white/80',
         className,
       )}
-      aria-label={`Resume ${item.name}`}
+      aria-label={`${upNext ? 'Up next' : 'Resume'}: ${item.name}${ep ? ` ${ep}` : ''}`}
     >
       <Artwork src={item.background ?? item.poster} alt={item.name} className="aspect-video w-full" />
       <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-transparent" />
@@ -97,10 +103,15 @@ export function ContinueCard({ item, className }: { item: MetaItem; className?: 
         </span>
       </div>
       <div className="absolute inset-x-0 bottom-0 space-y-2 p-3">
-        <Marquee className="text-sm font-bold text-white text-shadow-hero">{item.name}</Marquee>
-        <div className="h-1 overflow-hidden rounded-full bg-white/25">
-          <div className="h-full rounded-full bg-accent" style={{ width: pct(item.progress) }} />
+        <div className="min-w-0">
+          <Marquee className="text-sm font-bold text-white text-shadow-hero">{item.name}</Marquee>
+          {ep && <p className="text-xs font-medium text-white/70 text-shadow-hero">{upNext ? `Up next · ${ep}` : ep}</p>}
         </div>
+        {!upNext && (
+          <div className="h-1 overflow-hidden rounded-full bg-white/25">
+            <div className="h-full rounded-full bg-accent" style={{ width: pct(item.progress) }} />
+          </div>
+        )}
       </div>
     </Link>
   )

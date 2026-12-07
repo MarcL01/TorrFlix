@@ -250,6 +250,30 @@ func TestFullFlow(t *testing.T) {
 		t.Fatalf("indexerIds = %v, want the two torrent indexers", got)
 	}
 
+	// The same search again comes from the saved results: Prowlarr isn't asked.
+	asked := func() int { e.mu.Lock(); defer e.mu.Unlock(); return len(e.searches) }
+	before := asked()
+	var cachedRes struct {
+		SearchedAt *time.Time
+		Cached     bool
+		Titles     []struct{ Releases []rel }
+	}
+	e.json(t, "GET", "/api/search?q=Dune", nil, 200, &cachedRes)
+	if asked() != before || !cachedRes.Cached || cachedRes.SearchedAt == nil || len(cachedRes.Titles) != 1 || len(cachedRes.Titles[0].Releases) != 2 {
+		t.Fatalf("repeat search: asked %d more, %+v", asked()-before, cachedRes)
+	}
+	// Search again: Prowlarr is asked, and the answer is fresh.
+	e.json(t, "GET", "/api/search?q=dune&source=refresh", nil, 200, &cachedRes)
+	if asked() != before+1 || cachedRes.Cached || cachedRes.SearchedAt == nil {
+		t.Fatalf("refresh: asked %d more, %+v", asked()-before, cachedRes)
+	}
+	// Saved results only, and none saved: nothing is searched.
+	cachedRes.SearchedAt = nil
+	e.json(t, "GET", "/api/search?q=arrival&source=cache", nil, 200, &cachedRes)
+	if asked() != before+1 || cachedRes.SearchedAt != nil || len(cachedRes.Titles) != 0 {
+		t.Fatalf("cache only: asked %d more, %+v", asked()-before, cachedRes)
+	}
+
 	// Exclude Beta (id 2): removed from indexerIds.
 	e.json(t, "PUT", "/api/indexers/selection", map[string]any{"excludedIds": []int{2}}, 200, nil)
 	e.json(t, "GET", "/api/search?q=dune", nil, 200, nil)

@@ -38,6 +38,17 @@ export function ago(iso?: string): string {
   return `${Math.round(d / (86400 * 365))}y ago`
 }
 
+/** "2 days ago", for sentences ("Results from 2 days ago"). */
+export function agoLong(iso: string): string {
+  const d = (Date.now() - new Date(iso).getTime()) / 1000
+  const n = (v: number, unit: string) => `${v} ${unit}${v === 1 ? '' : 's'} ago`
+  if (d < 60) return 'a moment ago'
+  if (d < 3600) return n(Math.round(d / 60), 'minute')
+  if (d < 86400) return n(Math.round(d / 3600), 'hour')
+  if (d < 86400 * 30) return n(Math.round(d / 86400), 'day')
+  return n(Math.round(d / (86400 * 30)), 'month')
+}
+
 export const pct = (p?: number) => `${Math.floor((p ?? 0) * 100)}%`
 
 export function cn(...c: (string | false | null | undefined)[]) {

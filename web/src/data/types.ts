@@ -167,6 +167,10 @@ export interface SearchResult {
   titles: TitleGroup[]
   unmatched: Release[]
   indexerErrors: { indexer: string; error: string }[]
+  /** When Prowlarr gave these results; absent when only saved results were asked for and there were none. */
+  searchedAt?: string
+  /** Answered from a saved search instead of asking Prowlarr now. */
+  cached: boolean
 }
 
 export interface MetaItem {
@@ -183,6 +187,28 @@ export interface MetaItem {
   progress?: number
   torrentId?: number
   fileIndex?: number
+  /** Continue Watching: the episode being watched (or up next, when torrentId is absent). */
+  season?: number
+  episode?: number
+}
+
+/** A video of a title already in the library, with this profile's progress in it. */
+export interface LibraryEntry {
+  torrentId: number
+  fileIndex: number
+  season?: number
+  episode?: number
+  positionSec: number
+  durationSec: number
+  finished: boolean
+  watchedAt?: string
+  downloaded: boolean
+}
+
+export interface TitleLibrary {
+  /** The most recently watched entry (when finished, the next episode is up). */
+  resume?: LibraryEntry
+  entries: LibraryEntry[]
 }
 
 export interface HomeRow {

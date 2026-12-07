@@ -1,7 +1,24 @@
 import { ApiError } from '@/data/client'
-import type { MetaItem, Release } from '@/data/types'
+import type { LibraryEntry, MetaDetail, MetaItem, Release } from '@/data/types'
 
 export const titleHref = (i: Pick<MetaItem, 'type' | 'imdbId'>) => `/title/${i.type}/${i.imdbId}`
+
+/** "S01E03". */
+export const episodeLabel = (season: number, episode: number) =>
+  `S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}`
+
+/** The player for a library entry; `fromStart` ignores the saved position. */
+export const watchHref = (e: Pick<LibraryEntry, 'torrentId' | 'fileIndex'>, fromStart = false) =>
+  `/watch/${e.torrentId}/${e.fileIndex}${fromStart ? '?from=start' : ''}`
+
+/** The episode after season/episode in the listing (specials aside), if any. */
+export function nextEpisode(seasons: MetaDetail['seasons'], season: number, episode: number) {
+  const all = seasons
+    .filter((s) => s.number > 0)
+    .flatMap((s) => s.episodes.map((e) => ({ season: s.number, episode: e.episode })))
+    .sort((a, b) => a.season - b.season || a.episode - b.episode)
+  return all.find((e) => e.season > season || (e.season === season && e.episode > episode))
+}
 
 /** Pick the source most likely to stream well: healthy swarm, sane size, best resolution. */
 export function bestRelease(rs: Release[]): Release | undefined {
