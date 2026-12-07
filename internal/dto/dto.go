@@ -273,6 +273,8 @@ type SearchResult struct {
 	Titles        []TitleGroup   `json:"titles"`
 	Unmatched     []Release      `json:"unmatched"`
 	IndexerErrors []IndexerError `json:"indexerErrors"`
+	SearchedAt    *time.Time     `json:"searchedAt,omitempty" doc:"When Prowlarr gave these results. Absent when source=cache had none saved (nothing was searched)."`
+	Cached        bool           `json:"cached" doc:"Answered from a saved search instead of asking Prowlarr now."`
 }
 
 // ---- catalog / meta -----------------------------------------------------

@@ -1,13 +1,13 @@
 import { Button, Chip, ListBox, Select, Spinner, toast } from '@heroui/react'
-import { ArrowLeft, ListVideo, Layers, Play, RotateCcw, SearchX, Star } from 'lucide-react'
+import { ArrowLeft, HardDriveDownload, ListVideo, Layers, Play, RotateCcw, Search, SearchX, Star } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { Artwork, TitleLogo } from '@/components/Artwork'
 import { ReleaseList } from '@/components/ReleaseList'
 import { EmptyState, ErrorState } from '@/components/States'
-import { useAddTorrent, useMeta, useTitleLibrary, useTitleReleases } from '@/data/hooks'
+import { useAddTorrent, useMeta, useResearchReleases, useTitleLibrary, useTitleReleases } from '@/data/hooks'
 import type { Episode, LibraryEntry, MetaType } from '@/data/types'
-import { cn, eta, pct } from '@/lib/format'
+import { agoLong, cn, eta, pct } from '@/lib/format'
 import { bestRelease, episodeLabel, nextEpisode, watchHref } from '@/lib/media'
 import { Marquee } from '@/components/Marquee'
 
@@ -113,7 +113,15 @@ export default function TitlePage() {
   }
 
   // Wait for the library so the search is for the episode the page lands on.
-  const releases = useTitleReleases(type, id, isSeries ? season : undefined, isSeries ? episode : undefined, (!isSeries || season != null) && !lib.isPending)
+  // What the library already has plays from there: Prowlarr is only asked
+  // for more sources on request (saved results still show).
+  const sSeason = isSeries ? season : undefined
+  const sEpisode = isSeries ? episode : undefined
+  const releases = useTitleReleases(type, id, sSeason, sEpisode, (!isSeries || season != null) && !lib.isPending, !!sel)
+  const research = useResearchReleases(type, id, sSeason, sEpisode)
+  const searched = !!releases.data?.searchedAt
+  const searchAgain = () =>
+    research.mutate(undefined, { onError: (e) => toast('Search failed', { description: e.message, variant: 'danger' }) })
   const list = useMemo(() => releases.data?.titles.flatMap((t) => t.releases) ?? [], [releases.data])
   const best = bestRelease(list)
   const add = useAddTorrent()
@@ -326,11 +334,15 @@ export default function TitlePage() {
                 Sources {epLabel && <span className="text-muted">· {epLabel}</span>}
               </h2>
               <p className="text-sm text-muted">
-                {releases.data
-                  ? `${list.length} from Prowlarr · ${(releases.data.tookMs / 1000).toFixed(1)}s`
-                  : releases.error
-                    ? 'Search unavailable'
-                    : 'Searching Prowlarr…'}
+                {research.isPending
+                  ? 'Searching Prowlarr…'
+                  : releases.data?.searchedAt
+                    ? `${list.length} from Prowlarr · ${releases.data.cached ? `results from ${agoLong(releases.data.searchedAt)}` : 'just now'}`
+                    : releases.data
+                      ? 'In your library · not searched'
+                      : releases.error
+                        ? 'Search unavailable'
+                        : 'Searching Prowlarr…'}
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -339,20 +351,34 @@ export default function TitlePage() {
                   {releases.data.indexerErrors.length} indexer{releases.data.indexerErrors.length > 1 ? 's' : ''} failed
                 </Chip>
               ) : null}
-              <Button size="sm" variant="ghost" onPress={() => releases.refetch()} isDisabled={releases.isFetching}>
-                <RotateCcw className={cn('size-4', releases.isFetching && 'animate-spin')} /> Refresh
-              </Button>
+              {(searched || releases.error) && (
+                <Button size="sm" variant="ghost" onPress={searchAgain} isDisabled={releases.isFetching || research.isPending}>
+                  <RotateCcw className={cn('size-4', research.isPending && 'animate-spin')} /> Search again
+                </Button>
+              )}
             </div>
           </div>
           <div className="rounded-2xl bg-surface/60 p-1 ring-1 ring-white/5">
-            {releases.isLoading ? (
+            {releases.isLoading || (research.isPending && !searched) ? (
               <div className="space-y-2 p-3">
                 {Array.from({ length: 5 }, (_, i) => (
                   <div key={i} className="h-16 rounded-lg skeleton-shine" />
                 ))}
               </div>
             ) : releases.error ? (
-              <ErrorState error={releases.error} onRetry={() => releases.refetch()} />
+              <ErrorState error={releases.error} onRetry={searchAgain} />
+            ) : !searched ? (
+              <EmptyState
+                icon={HardDriveDownload}
+                title="Already in your library"
+                action={
+                  <Button size="sm" onPress={searchAgain}>
+                    <Search className="size-4" /> Find more sources
+                  </Button>
+                }
+              >
+                Play it from above. Want another copy, or a better one? Search your indexers.
+              </EmptyState>
             ) : (
               <ReleaseList
                 releases={list}

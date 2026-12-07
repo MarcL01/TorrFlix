@@ -43,6 +43,8 @@ type Service struct {
 	Meta     *meta.Service
 	Bus      *events.Broker
 	UA       string
+	// Cache saves Prowlarr's answers (nil: every search asks Prowlarr).
+	Cache *ResultCache
 
 	mu     sync.Mutex
 	status Status
@@ -288,20 +290,47 @@ type SearchRequest struct {
 	Query      string
 	Type       string // all | movie | series
 	IndexerIDs []int
+	Source     Source
 }
 
-// rawSearch runs the Prowlarr query and returns parsed, deduplicated candidates.
-func (s *Service) rawSearch(ctx context.Context, query, kind string, explicit []int) ([]meta.Candidate, error) {
+// asked says when Prowlarr gave the results a search returns, and whether
+// they came from the saved ones. At is zero when nothing was asked (a
+// SourceCache search with nothing saved).
+type asked struct {
+	At     time.Time
+	Cached bool
+}
+
+func (a asked) apply(res *dto.SearchResult) {
+	if !a.At.IsZero() {
+		at := a.At
+		res.SearchedAt = &at
+	}
+	res.Cached = a.Cached
+}
+
+// rawSearch runs the Prowlarr query (or reads its saved answer, as src
+// allows) and returns parsed, deduplicated candidates.
+func (s *Service) rawSearch(ctx context.Context, query, kind string, explicit []int, src Source) ([]meta.Candidate, asked, error) {
 	c, err := s.client(ctx)
 	if err != nil {
-		return nil, err
+		return nil, asked{}, err
 	}
 	ids, err := s.searchableIDs(ctx, explicit)
 	if err != nil {
-		return nil, err
+		return nil, asked{}, err
 	}
 	if len(ids) == 0 {
-		return nil, nil
+		return nil, asked{At: time.Now()}, nil
+	}
+	key := cacheKey(query, kind, ids)
+	if s.Cache != nil && src != SourceRefresh {
+		if saved, ok := s.Cache.get(key); ok {
+			return s.candidates(saved.Results), asked{At: saved.At, Cached: true}, nil
+		}
+	}
+	if src == SourceCache {
+		return nil, asked{}, nil
 	}
 	p := prowlarr.SearchParams{Query: query, IndexerIDs: ids, Limit: 100}
 	switch kind {
@@ -317,10 +346,14 @@ func (s *Service) rawSearch(ctx context.Context, query, kind string, explicit []
 	res, err := c.Search(sctx, p)
 	if err != nil {
 		s.setStatus(false, "", err)
-		return nil, err
+		return nil, asked{}, err
 	}
 	s.setStatus(true, "", nil)
-	return s.candidates(res), nil
+	at := time.Now()
+	if s.Cache != nil {
+		at = s.Cache.put(key, res)
+	}
+	return s.candidates(res), asked{At: at}, nil
 }
 
 func (s *Service) candidates(res []prowlarr.Result) []meta.Candidate {
@@ -396,7 +429,7 @@ func imdbOf(r prowlarr.Result) string {
 // Search runs a grouped text search.
 func (s *Service) Search(ctx context.Context, req SearchRequest) (dto.SearchResult, error) {
 	start := time.Now()
-	cands, err := s.rawSearch(ctx, req.Query, req.Type, req.IndexerIDs)
+	cands, got, err := s.rawSearch(ctx, req.Query, req.Type, req.IndexerIDs, req.Source)
 	if err != nil {
 		return dto.SearchResult{}, err
 	}
@@ -414,13 +447,14 @@ func (s *Service) Search(ctx context.Context, req SearchRequest) (dto.SearchResu
 	if res.Titles == nil {
 		res.Titles = []dto.TitleGroup{}
 	}
+	got.apply(&res)
 	s.JoinState(ctx, &res)
 	res.TookMs = time.Since(start).Milliseconds()
 	return res, nil
 }
 
 // TitleReleases returns releases scoped to one title (and optionally season/episode).
-func (s *Service) TitleReleases(ctx context.Context, typ, imdb string, season, episode int) (dto.SearchResult, error) {
+func (s *Service) TitleReleases(ctx context.Context, typ, imdb string, season, episode int, src Source) (dto.SearchResult, error) {
 	start := time.Now()
 	d, err := s.Meta.Detail(ctx, typ, imdb)
 	if err != nil {
@@ -439,7 +473,7 @@ func (s *Service) TitleReleases(ctx context.Context, typ, imdb string, season, e
 	} else if d.Year != nil {
 		query = fmt.Sprintf("%s %d", d.Name, *d.Year)
 	}
-	cands, err := s.rawSearch(ctx, query, kind, nil)
+	cands, got, err := s.rawSearch(ctx, query, kind, nil, src)
 	if err != nil {
 		return dto.SearchResult{}, err
 	}
@@ -487,6 +521,7 @@ func (s *Service) TitleReleases(ctx context.Context, typ, imdb string, season, e
 		titles[i] = g
 	}
 	res := dto.SearchResult{Query: query, Titles: titles, Unmatched: unmatched, IndexerErrors: []dto.IndexerError{}}
+	got.apply(&res)
 	s.JoinState(ctx, &res)
 	res.TookMs = time.Since(start).Milliseconds()
 	return res, nil

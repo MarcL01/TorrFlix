@@ -6,6 +6,7 @@
  * TorrFlix: self-hosted torrent streaming. Search is Prowlarr-only; torrents are never seeded.
  * OpenAPI spec version: dev
  */
+import type { GetMetaReleasesSource } from './getMetaReleasesSource';
 
 export type GetMetaReleasesParams = {
   /**
@@ -18,4 +19,6 @@ export type GetMetaReleasesParams = {
    * @minimum 0
    */
   episode?: number;
+  /** auto: the saved results of this search if there are any, else ask Prowlarr. cache: saved results only. refresh: ask Prowlarr again. */
+  source?: GetMetaReleasesSource;
 };

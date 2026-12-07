@@ -221,6 +221,8 @@ function search(q: string, type: string): SearchResult {
       { ...releasesFor(items[0])[0], guid: `un-${q}-1`, infoHash: `un-${q}-1`, title: `${q}.Collection.1080p.BluRay.x264-UNKNOWN`, state: 'none', torrentId: undefined },
     ],
     indexerErrors: [],
+    searchedAt: new Date().toISOString(),
+    cached: false,
   }
 }
 

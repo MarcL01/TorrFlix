@@ -1,5 +1,5 @@
-import { Alert, Button, Chip, Tabs } from '@heroui/react'
-import { ChevronDown, SearchX, Star } from 'lucide-react'
+import { Alert, Button, Chip, Tabs, toast } from '@heroui/react'
+import { ChevronDown, RotateCcw, SearchX, Star } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { Artwork } from '@/components/Artwork'
@@ -8,9 +8,9 @@ import { titleHref } from '@/lib/media'
 import { ReleaseList } from '@/components/ReleaseList'
 import { MagnetPanel } from '@/components/Magnet'
 import { EmptyState, ErrorState, ProwlarrCta } from '@/components/States'
-import { useHome, useIndexers, useProwlarr, useSearch } from '@/data/hooks'
+import { useHome, useIndexers, useProwlarr, useResearch, useSearch } from '@/data/hooks'
 import type { MetaType, TitleGroup } from '@/data/types'
-import { cn } from '@/lib/format'
+import { agoLong, cn } from '@/lib/format'
 import { parseMagnet } from '@/lib/magnet'
 import { isTV } from '@/lib/tv'
 import { TvKeyboard } from '@/components/TvKeyboard'
@@ -129,6 +129,7 @@ export default function SearchPage() {
   const magnet = useMemo(() => parseMagnet(params.get('magnet') ?? q), [params, q])
   const noProwlarr = useProwlarr().data?.connected === false
   const search = useSearch(magnet || noProwlarr ? '' : q, type)
+  const research = useResearch(q, type)
   const { data: indexers } = useIndexers()
   const active = indexers?.filter((i) => i.searchable && !i.excluded).length
 
@@ -181,7 +182,17 @@ export default function SearchPage() {
           {res && q && !noProwlarr && (
             <p className="text-sm text-muted">
               {res.titles.length} title{res.titles.length === 1 ? '' : 's'} · {res.titles.reduce((a, t) => a + t.releases.length, 0) + res.unmatched.length} sources ·{' '}
-              {(res.tookMs / 1000).toFixed(1)}s
+              {res.cached && res.searchedAt ? `results from ${agoLong(res.searchedAt)}` : `${(res.tookMs / 1000).toFixed(1)}s`}
+              {res.cached && (
+                <button
+                  type="button"
+                  onClick={() => research.mutate(undefined, { onError: (e) => toast('Search failed', { description: e.message, variant: 'danger' }) })}
+                  disabled={research.isPending}
+                  className="ml-3 inline-flex items-center gap-1 font-medium text-foreground/80 hover:text-foreground disabled:opacity-60"
+                >
+                  <RotateCcw className={cn('size-3.5', research.isPending && 'animate-spin')} /> Search again
+                </button>
+              )}
             </p>
           )}
         </div>

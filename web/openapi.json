@@ -1240,6 +1240,10 @@
       "SearchResult": {
         "additionalProperties": false,
         "properties": {
+          "cached": {
+            "description": "Answered from a saved search instead of asking Prowlarr now.",
+            "type": "boolean"
+          },
           "indexerErrors": {
             "items": {
               "$ref": "#/components/schemas/IndexerError"
@@ -1247,6 +1251,11 @@
             "type": "array"
           },
           "query": {
+            "type": "string"
+          },
+          "searchedAt": {
+            "description": "When Prowlarr gave these results. Absent when source=cache had none saved (nothing was searched).",
+            "format": "date-time",
             "type": "string"
           },
           "titles": {
@@ -1271,7 +1280,8 @@
           "tookMs",
           "titles",
           "unmatched",
-          "indexerErrors"
+          "indexerErrors",
+          "cached"
         ],
         "type": "object"
       },
@@ -2765,6 +2775,22 @@
               "minimum": 0,
               "type": "integer"
             }
+          },
+          {
+            "description": "auto: the saved results of this search if there are any, else ask Prowlarr. cache: saved results only. refresh: ask Prowlarr again.",
+            "explode": false,
+            "in": "query",
+            "name": "source",
+            "schema": {
+              "default": "auto",
+              "description": "auto: the saved results of this search if there are any, else ask Prowlarr. cache: saved results only. refresh: ask Prowlarr again.",
+              "enum": [
+                "auto",
+                "cache",
+                "refresh"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -3134,6 +3160,22 @@
                 "type": "integer"
               },
               "type": "array"
+            }
+          },
+          {
+            "description": "auto: the saved results of this search if there are any, else ask Prowlarr. cache: saved results only. refresh: ask Prowlarr again.",
+            "explode": false,
+            "in": "query",
+            "name": "source",
+            "schema": {
+              "default": "auto",
+              "description": "auto: the saved results of this search if there are any, else ask Prowlarr. cache: saved results only. refresh: ask Prowlarr again.",
+              "enum": [
+                "auto",
+                "cache",
+                "refresh"
+              ],
+              "type": "string"
             }
           }
         ],

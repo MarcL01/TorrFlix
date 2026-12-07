@@ -167,6 +167,10 @@ export interface SearchResult {
   titles: TitleGroup[]
   unmatched: Release[]
   indexerErrors: { indexer: string; error: string }[]
+  /** When Prowlarr gave these results; absent when only saved results were asked for and there were none. */
+  searchedAt?: string
+  /** Answered from a saved search instead of asking Prowlarr now. */
+  cached: boolean
 }
 
 export interface MetaItem {
