@@ -26,6 +26,7 @@ import { ErrorState } from '@/components/States'
 import { usePlayback, useSaveProgress, useTorrent } from '@/data/hooks'
 import type { Playback } from '@/data/types'
 import { cn, pct, speed } from '@/lib/format'
+import { Marquee } from '@/components/Marquee'
 
 const abs = (u: string) => new URL(u, window.location.origin).toString()
 
@@ -197,8 +198,8 @@ export default function WatchPage() {
               <ArrowLeft className="size-6" />
             </Button>
             <div className="min-w-0">
-              <p className="truncate text-lg font-bold text-white sm:text-xl">{p.title}</p>
-              {file && <p className="truncate text-xs text-white/55">{file.name}</p>}
+              <Marquee className="text-lg font-bold text-white sm:text-xl">{p.title}</Marquee>
+              {file && <Marquee className="text-xs text-white/55">{file.name}</Marquee>}
             </div>
           </div>
 

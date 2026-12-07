@@ -5,6 +5,7 @@ import { cn, pct } from '@/lib/format'
 import { titleHref } from '@/lib/media'
 import { Artwork } from './Artwork'
 import { ProgressRing } from './DownloadButton'
+import { Marquee } from '@/components/Marquee'
 
 /**
  * Portrait poster with a Netflix-style delayed hover lift: the card grows,
@@ -66,7 +67,7 @@ export function PosterCard({ item, torrent, className }: { item: MetaItem; torre
             </span>
           </div>
           {item.genres.length > 0 && (
-            <p className="truncate text-[11px] text-white/60">{item.genres.slice(0, 3).join(' • ')}</p>
+            <Marquee className="text-[11px] text-white/60">{item.genres.slice(0, 3).join(' • ')}</Marquee>
           )}
         </div>
       </div>
@@ -96,7 +97,7 @@ export function ContinueCard({ item, className }: { item: MetaItem; className?: 
         </span>
       </div>
       <div className="absolute inset-x-0 bottom-0 space-y-2 p-3">
-        <p className="truncate text-sm font-bold text-white text-shadow-hero">{item.name}</p>
+        <Marquee className="text-sm font-bold text-white text-shadow-hero">{item.name}</Marquee>
         <div className="h-1 overflow-hidden rounded-full bg-white/25">
           <div className="h-full rounded-full bg-accent" style={{ width: pct(item.progress) }} />
         </div>

@@ -9,6 +9,7 @@ import { isActive, useLogout, useMe, useProfiles, useProwlarr, useSelectProfile,
 import { useLiveEvents } from '@/data/live'
 import { cn } from '@/lib/format'
 import { magnetHref, parseMagnet } from '@/lib/magnet'
+import { Marquee } from '@/components/Marquee'
 
 const NAV = [
   { to: '/', label: 'Home', icon: Home, end: true },
@@ -162,8 +163,8 @@ function UserMenu() {
             <div className="flex items-center gap-3">
               {current && <ProfileAvatar name={current.name} avatar={current.avatar} className="size-9" />}
               <div className="flex min-w-0 flex-col">
-                <span className="truncate font-semibold">{current?.name ?? '…'}</span>
-                <span className="truncate text-xs text-muted">
+                <Marquee className="font-semibold">{current?.name ?? '…'}</Marquee>
+                <span className="block truncate text-xs text-muted">
                   {current?.isOwner ? 'Owner · ' : ''}
                   {sys?.authDisabled ? 'Proxy sign-in' : (me?.username ?? '')}
                 </span>
@@ -173,7 +174,9 @@ function UserMenu() {
           {others.map((p) => (
             <Dropdown.Item key={p.id} id={`p:${p.id}`} textValue={`Switch to ${p.name}`}>
               <ProfileAvatar name={p.name} avatar={p.avatar} locked={p.hasPin} className="size-7" />
-              <Label className="truncate">{p.name}</Label>
+              <Label className="min-w-0">
+                <Marquee>{p.name}</Marquee>
+              </Label>
             </Dropdown.Item>
           ))}
           <Dropdown.Item id="profiles" textValue="Switch profile">

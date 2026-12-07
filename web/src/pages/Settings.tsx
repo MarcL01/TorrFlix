@@ -35,6 +35,7 @@ import {
 } from '@/data/hooks'
 import type { Indexer, Profile, ProwlarrTestResult } from '@/data/types'
 import { bytes, cn } from '@/lib/format'
+import { Marquee } from '@/components/Marquee'
 
 function Panel({ title, description, children, aside }: { title: string; description?: React.ReactNode; children: React.ReactNode; aside?: React.ReactNode }) {
   return (
@@ -217,7 +218,9 @@ function IndexersPanel() {
                   <Checkbox.Control className="border border-white/30">
                     <Checkbox.Indicator />
                   </Checkbox.Control>
-                  <Label className="flex-1 truncate font-medium">{i.name}</Label>
+                  <Label className="min-w-0 flex-1 font-medium">
+                    <Marquee>{i.name}</Marquee>
+                  </Label>
                   <PrivacyChip p={i.privacy} />
                 </Checkbox.Content>
               </Checkbox>
@@ -442,7 +445,7 @@ function ProfilesPanel() {
               <li key={p.id} className="flex items-center gap-4 py-3">
                 <ProfileAvatar name={p.name} avatar={p.avatar} className="size-12 shrink-0" />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate font-semibold">{p.name}</p>
+                  <Marquee className="font-semibold">{p.name}</Marquee>
                   <div className="mt-1 flex flex-wrap gap-1.5">
                     {p.isOwner && (
                       <Chip size="sm" variant="soft" color="accent">

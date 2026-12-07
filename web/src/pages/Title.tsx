@@ -9,6 +9,7 @@ import { useAddTorrent, useMeta, useTitleReleases } from '@/data/hooks'
 import type { Episode, MetaType } from '@/data/types'
 import { cn } from '@/lib/format'
 import { bestRelease } from '@/lib/media'
+import { Marquee } from '@/components/Marquee'
 
 function EpisodeRow({ ep, season, active, onSelect }: { ep: Episode; season: number; active: boolean; onSelect: () => void }) {
   return (
@@ -31,7 +32,7 @@ function EpisodeRow({ ep, season, active, onSelect }: { ep: Episode; season: num
         </span>
       </div>
       <div className="min-w-0 space-y-1">
-        <p className="truncate font-semibold">{ep.name}</p>
+        <Marquee className="font-semibold">{ep.name}</Marquee>
         {ep.overview && <p className="line-clamp-2 text-sm text-muted">{ep.overview}</p>}
       </div>
     </button>

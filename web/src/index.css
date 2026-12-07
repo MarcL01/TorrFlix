@@ -75,6 +75,11 @@
     from { opacity: 0; transform: translateY(12px); }
     to { opacity: 1; transform: none; }
   }
+  /* <Marquee>: slide one copy of the text (plus gap) left, then loop seamlessly. */
+  @keyframes marquee {
+    from { transform: translateX(0); }
+    to { transform: translateX(calc(-1 * var(--marquee-shift))); }
+  }
   @keyframes shake {
     0%, 100% { transform: none; }
     20%, 60% { transform: translateX(-8px); }
@@ -161,4 +166,13 @@ media-controller {
   --media-tooltip-display: none;
   width: 100%;
   height: 100%;
+}
+
+.marquee-track {
+  display: inline-block;
+  animation: marquee var(--marquee-duration) linear 0.35s infinite;
+  will-change: transform;
+}
+@media (prefers-reduced-motion: reduce) {
+  .marquee-track { animation: none; }
 }

@@ -6,6 +6,7 @@ import { useAddTorrent, usePromoteTorrent, useTorrentFiles } from '@/data/hooks'
 import type { TorrentFile } from '@/data/types'
 import { bytes, cn } from '@/lib/format'
 import { magnetHref, parseMagnet, type ParsedMagnet } from '@/lib/magnet'
+import { Marquee } from '@/components/Marquee'
 
 /**
  * A standalone "paste a magnet link" field. By default it opens the magnet page;
@@ -180,9 +181,7 @@ export function MagnetPanel({ m }: { m: ParsedMagnet }) {
                 {videos.map((f) => (
                   <li key={f.index} className="flex items-center gap-3 px-3 py-2.5 hover:bg-white/5">
                     <FileVideo className="size-4 shrink-0 text-muted" />
-                    <span className="min-w-0 flex-1 truncate text-sm" title={f.path}>
-                      {f.name}
-                    </span>
+                    <Marquee className="flex-1 text-sm">{f.name}</Marquee>
                     <span className="hidden shrink-0 text-xs text-muted sm:inline">{bytes(f.size)}</span>
                     <Button size="sm" className="shrink-0 bg-white font-bold text-black hover:bg-white/85" onPress={() => watch(f)}>
                       <Play className="size-3.5 fill-current" />

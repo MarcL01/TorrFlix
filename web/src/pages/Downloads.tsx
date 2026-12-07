@@ -1,12 +1,14 @@
-import { Button, Checkbox, CheckboxGroup, Chip, Drawer, Label, Modal, ProgressBar, Tabs, Tooltip, toast } from '@heroui/react'
+import { Button, Checkbox, CheckboxGroup, Chip, Label, Modal, ProgressBar, Tabs, Tooltip, toast } from '@heroui/react'
 import {
   Check,
   Download,
   DownloadCloud,
+  FileArchive,
   FileText,
   FileVideo,
   FolderOpen,
   HardDriveDownload,
+  MonitorDown,
   Pause,
   Play,
   Trash2,
@@ -17,6 +19,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { Artwork } from '@/components/Artwork'
 import { MagnetBox } from '@/components/Magnet'
+import { Marquee } from '@/components/Marquee'
 import { EmptyState, ErrorState } from '@/components/States'
 import {
   isActive,
@@ -30,7 +33,7 @@ import {
   useSystem,
   useTorrents,
 } from '@/data/hooks'
-import type { Torrent, TorrentStatus } from '@/data/types'
+import type { Torrent, TorrentFile, TorrentStatus } from '@/data/types'
 import { ago, bytes, cn, eta, pct, speed } from '@/lib/format'
 
 const STATUS: Record<TorrentStatus, { label: string; color: 'default' | 'accent' | 'success' | 'warning' | 'danger' }> = {
@@ -45,73 +48,155 @@ const STATUS: Record<TorrentStatus, { label: string; color: 'default' | 'accent'
   removed: { label: 'Removed', color: 'default' },
 }
 
-function FilesDrawer({ t, isOpen, onOpenChange }: { t: Torrent; isOpen: boolean; onOpenChange: (o: boolean) => void }) {
+/** Saves a file (or a zip of every finished file) to this device; the server sends it as an attachment. */
+const fileHref = (t: Torrent, f: TorrentFile) => `/stream/${t.id}/${f.index}/${encodeURIComponent(f.name)}?download=1`
+const zipHref = (t: Torrent) => `/stream/${t.id}/zip/${encodeURIComponent(t.name)}.zip`
+const isDone = (f: TorrentFile) => f.selected && f.bytesCompleted >= f.size
+const saveToDevice = (href: string) => window.location.assign(href)
+
+function SaveButton({ t }: { t: Torrent }) {
+  const done = t.files.filter(isDone)
+  if (t.status !== 'completed' || done.length === 0) return null
+  const one = done.length === 1 ? done[0] : undefined
+  return (
+    <Tooltip delay={300}>
+      <Button
+        isIconOnly
+        size="sm"
+        variant="secondary"
+        aria-label={one ? `Save ${one.name} to this device` : 'Save all files to this device as a zip'}
+        onPress={() => saveToDevice(one ? fileHref(t, one) : zipHref(t))}
+      >
+        <MonitorDown className="size-4" />
+      </Button>
+      <Tooltip.Content>{one ? 'Save to this device' : `Save all ${done.length} files to this device (.zip)`}</Tooltip.Content>
+    </Tooltip>
+  )
+}
+
+function FilesDialog({ t, isOpen, onOpenChange }: { t: Torrent; isOpen: boolean; onOpenChange: (o: boolean) => void }) {
   const select = useSelectFiles()
   const navigate = useNavigate()
+  const saved = t.files.filter((f) => f.selected).map((f) => String(f.index))
   // Mounted only while open (see TorrentRow), so this initializes fresh each time.
-  const [sel, setSel] = useState<string[]>(() => t.files.filter((f) => f.selected).map((f) => String(f.index)))
-  const dirty = sel.slice().sort().join() !== t.files.filter((f) => f.selected).map((f) => String(f.index)).sort().join()
+  const [sel, setSel] = useState<string[]>(saved)
+  const dirty = sel.slice().sort().join() !== saved.slice().sort().join()
+  const files = useMemo(() => t.files.slice().sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true })), [t.files])
+  const done = t.files.filter(isDone)
+  // Picking files only matters while there's something left to fetch, or something was skipped.
+  const choosing = t.mode === 'download' && (t.status !== 'completed' || saved.length < t.files.length)
+
+  const row = (f: TorrentFile) => {
+    const finished = isDone(f)
+    // Folder inside the torrent, without the torrent's own top-level folder.
+    const rel = f.path.startsWith(`${t.name}/`) ? f.path.slice(t.name.length + 1) : f.path
+    const dir = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : ''
+    return (
+      <div className="flex items-center gap-3 px-3 py-2.5">
+        {f.isVideo ? <FileVideo className="size-4 shrink-0 text-accent" /> : <FileText className="size-4 shrink-0 text-muted" />}
+        <div className="min-w-0 flex-1 space-y-1">
+          <Marquee className="text-sm">{f.name}</Marquee>
+          {dir && <Marquee className="text-xs text-muted">{dir}</Marquee>}
+          {!f.selected ? (
+            <p className="text-xs text-muted">Skipped · {bytes(f.size)}</p>
+          ) : finished ? (
+            <p className="text-xs tabular-nums text-muted">{bytes(f.size)}</p>
+          ) : (
+            <div className="flex items-center gap-2">
+              <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/10">
+                <div className="h-full bg-accent" style={{ width: pct(f.bytesCompleted / Math.max(1, f.size)) }} />
+              </div>
+              <span className="shrink-0 text-xs tabular-nums text-muted">
+                {pct(f.bytesCompleted / Math.max(1, f.size))} of {bytes(f.size)}
+              </span>
+            </div>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          {f.isVideo && (
+            <Button isIconOnly size="sm" variant="ghost" aria-label={`Play ${f.name}`} onPress={() => navigate(`/watch/${t.id}/${f.index}`)}>
+              <Play className="size-4 fill-current" />
+            </Button>
+          )}
+          {finished && (
+            <Button isIconOnly size="sm" variant="ghost" aria-label={`Save ${f.name} to this device`} onPress={() => saveToDevice(fileHref(t, f))}>
+              <MonitorDown className="size-4" />
+            </Button>
+          )}
+        </div>
+      </div>
+    )
+  }
 
   return (
-    <Drawer.Backdrop isOpen={isOpen} onOpenChange={onOpenChange}>
-      <Drawer.Content placement="right" className="w-full max-w-xl">
-        <Drawer.Dialog>
-          <Drawer.CloseTrigger />
-          <Drawer.Header>
-            <Drawer.Heading className="pr-8">Files</Drawer.Heading>
-            <p className="truncate text-sm text-muted">{t.name}</p>
-          </Drawer.Header>
-          <Drawer.Body>
-            <CheckboxGroup aria-label="Files to download" value={sel} onChange={setSel} isDisabled={t.mode === 'play'} className="gap-1">
-              {t.files.map((f) => (
-                <div key={f.index} className="flex items-center gap-3 rounded-lg px-2 py-2 hover:bg-surface">
-                  <Checkbox value={String(f.index)} aria-label={f.name}>
-                    <Checkbox.Control className="border border-white/30">
-                      <Checkbox.Indicator />
-                    </Checkbox.Control>
-                  </Checkbox>
-                  {f.isVideo ? <FileVideo className="size-4 shrink-0 text-accent" /> : <FileText className="size-4 shrink-0 text-muted" />}
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm">{f.name}</p>
-                    <div className="mt-1 flex items-center gap-2">
-                      <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/10">
-                        <div className="h-full bg-accent" style={{ width: pct(f.bytesCompleted / Math.max(1, f.size)) }} />
-                      </div>
-                      <span className="w-28 text-right text-xs tabular-nums text-muted">
-                        {pct(f.bytesCompleted / Math.max(1, f.size))} · {bytes(f.size)}
-                      </span>
-                    </div>
+    <Modal.Backdrop isOpen={isOpen} onOpenChange={onOpenChange}>
+      <Modal.Container>
+        <Modal.Dialog className="sm:max-w-2xl">
+          <Modal.CloseTrigger />
+          <Modal.Header className="pr-10">
+            <Modal.Heading>Files</Modal.Heading>
+            <p className="line-clamp-2 break-all text-sm text-muted">{t.name}</p>
+            <p className="text-xs text-muted">
+              {t.files.length} file{t.files.length === 1 ? '' : 's'} · {bytes(t.size)}
+              {done.length > 0 && done.length < t.files.length && ` · ${done.length} ready to save`}
+            </p>
+          </Modal.Header>
+          <Modal.Body className="max-h-[60vh] space-y-3 overflow-y-auto">
+            {choosing && (
+              <p className="rounded-lg bg-surface-secondary px-3 py-2 text-xs leading-relaxed text-muted">
+                Ticked files are downloaded to the server. Untick any you don’t need, like samples or extras; files already downloaded stay on disk.
+              </p>
+            )}
+            {t.mode === 'play' && (
+              <p className="rounded-lg bg-surface-secondary px-3 py-2 text-xs leading-relaxed text-muted">
+                Streaming only fetches the file you’re watching. Use <b>Keep</b> to download the rest.
+              </p>
+            )}
+            {choosing ? (
+              <CheckboxGroup aria-label="Files to download to the server" value={sel} onChange={setSel} className="gap-0 divide-y divide-white/5 overflow-hidden rounded-xl ring-1 ring-white/5">
+                {files.map((f) => (
+                  <div key={f.index} className="flex items-center pl-3 hover:bg-white/5">
+                    <Checkbox value={String(f.index)} aria-label={`Download ${f.name} to the server`}>
+                      <Checkbox.Control className="border border-white/30">
+                        <Checkbox.Indicator />
+                      </Checkbox.Control>
+                    </Checkbox>
+                    <div className="min-w-0 flex-1">{row(f)}</div>
                   </div>
-                  {f.isVideo && (
-                    <Button
-                      isIconOnly
-                      size="sm"
-                      variant="ghost"
-                      aria-label={`Play ${f.name}`}
-                      onPress={() => navigate(`/watch/${t.id}/${f.index}`)}
-                    >
-                      <Play className="size-4 fill-current" />
-                    </Button>
-                  )}
-                </div>
-              ))}
-            </CheckboxGroup>
-            {t.mode === 'play' && <p className="mt-3 text-xs text-muted">Streaming torrents only fetch the file you’re watching. Keep it as a download to choose files.</p>}
-          </Drawer.Body>
-          <Drawer.Footer>
+                ))}
+              </CheckboxGroup>
+            ) : (
+              <ul className="divide-y divide-white/5 overflow-hidden rounded-xl ring-1 ring-white/5">
+                {files.map((f) => (
+                  <li key={f.index} className="hover:bg-white/5">
+                    {row(f)}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Modal.Body>
+          <Modal.Footer className="flex-wrap">
+            {done.length > 1 && (
+              <Button variant="secondary" className="mr-auto" onPress={() => saveToDevice(zipHref(t))}>
+                <FileArchive className="size-4" />
+                Save all as .zip
+              </Button>
+            )}
             <Button variant="secondary" slot="close">
               Close
             </Button>
-            <Button
-              isDisabled={!dirty || select.isPending}
-              onPress={() => select.mutate({ id: t.id, selected: sel.map(Number) }, { onSuccess: () => onOpenChange(false) })}
-            >
-              Save selection
-            </Button>
-          </Drawer.Footer>
-        </Drawer.Dialog>
-      </Drawer.Content>
-    </Drawer.Backdrop>
+            {choosing && dirty && (
+              <Button
+                isDisabled={select.isPending || sel.length === 0}
+                onPress={() => select.mutate({ id: t.id, selected: sel.map(Number) }, { onSuccess: () => onOpenChange(false) })}
+              >
+                Apply
+              </Button>
+            )}
+          </Modal.Footer>
+        </Modal.Dialog>
+      </Modal.Container>
+    </Modal.Backdrop>
   )
 }
 
@@ -195,9 +280,7 @@ function TorrentRow({ t, highlight }: { t: Torrent; highlight: boolean }) {
           )}
           <span className="text-xs text-muted">Added {ago(t.addedAt)}</span>
         </div>
-        <p className="line-clamp-2 break-all font-mono text-[13px] leading-snug text-foreground/90" title={t.name}>
-          {t.name}
-        </p>
+        <Marquee className="font-mono text-[13px] leading-snug text-foreground/90">{t.name}</Marquee>
         <ProgressBar aria-label="Progress" value={t.progress * 100} size="sm" color={t.status === 'completed' ? 'success' : t.status === 'error' ? 'danger' : 'accent'}>
           <ProgressBar.Track>
             <ProgressBar.Fill />
@@ -249,6 +332,7 @@ function TorrentRow({ t, highlight }: { t: Torrent; highlight: boolean }) {
             <Play className="size-4" />
           </Button>
         )}
+        <SaveButton t={t} />
         <Button isIconOnly size="sm" variant="secondary" aria-label="Files" onPress={() => setFiles(true)}>
           <FolderOpen className="size-4" />
         </Button>
@@ -258,7 +342,7 @@ function TorrentRow({ t, highlight }: { t: Torrent; highlight: boolean }) {
           </Button>
         )}
       </div>
-      {files && <FilesDrawer t={t} isOpen onOpenChange={setFiles} />}
+      {files && <FilesDialog t={t} isOpen onOpenChange={setFiles} />}
       {canRemove && <DeleteModal t={t} isOpen={del} onOpenChange={setDel} />}
     </li>
   )
