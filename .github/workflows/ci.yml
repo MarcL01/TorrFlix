@@ -44,6 +44,9 @@ jobs:
         # Linux is covered by `check`; these catch per-OS code such as the VPN interface binding.
         os: [macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    # Temporary: GitHub's macOS runners keep failing to start, so a macOS failure
+    # doesn't fail the run (and the check isn't required; see tools/ci/release.go).
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

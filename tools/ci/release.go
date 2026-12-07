@@ -13,7 +13,13 @@ import (
 
 // requiredChecks are the CI job names that must pass on main before tagging.
 // They are also the required status checks in the branch ruleset (see repo.go).
-var requiredChecks = []string{"check", "test (macos-latest)", "test (windows-latest)"}
+var requiredChecks = []string{"check", "test (windows-latest)"}
+
+// optionalChecks are reported but not waited for. macOS is here while GitHub's
+// macOS runners can't be had (jobs sit queued or get cancelled); move it back to
+// requiredChecks, drop continue-on-error in ci.yml and run `repo --apply` when
+// they recover.
+var optionalChecks = []string{"test (macos-latest)"}
 
 var semverRe = regexp.MustCompile(`^v(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?$`)
 
@@ -215,11 +221,10 @@ func ciPassed(sha string) error {
 	if err := json.Unmarshal([]byte(raw), &res); err != nil {
 		return err
 	}
-	var problems []string
-	for _, want := range requiredChecks {
+	stateOf := func(name string) string {
 		state := "missing"
 		for _, r := range res.CheckRuns {
-			if r.Name == want {
+			if r.Name == name {
 				state = r.Conclusion
 				if r.Status != "completed" {
 					state = r.Status
@@ -229,10 +234,18 @@ func ciPassed(sha string) error {
 				}
 			}
 		}
+		return state
+	}
+	var problems []string
+	for _, want := range requiredChecks {
+		state := stateOf(want)
 		fmt.Printf("    %-24s %s\n", want, state)
 		if state != "success" {
 			problems = append(problems, want+": "+state)
 		}
+	}
+	for _, opt := range optionalChecks {
+		fmt.Printf("    %-24s %s (optional)\n", opt, stateOf(opt))
 	}
 	if len(problems) > 0 {
 		return fmt.Errorf("CI has not passed on %s (%s); wait for it or fix it first", short(sha), strings.Join(problems, ", "))
