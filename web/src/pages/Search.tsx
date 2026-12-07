@@ -1,6 +1,6 @@
 import { Alert, Button, Chip, Tabs } from '@heroui/react'
 import { ChevronDown, SearchX, Star } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { Artwork } from '@/components/Artwork'
 import { PosterCard, PosterSkeleton } from '@/components/Cards'
@@ -12,6 +12,8 @@ import { useHome, useIndexers, useProwlarr, useSearch } from '@/data/hooks'
 import type { MetaType, TitleGroup } from '@/data/types'
 import { cn } from '@/lib/format'
 import { parseMagnet } from '@/lib/magnet'
+import { isTV } from '@/lib/tv'
+import { TvKeyboard } from '@/components/TvKeyboard'
 
 type Filter = 'all' | MetaType
 
@@ -130,6 +132,25 @@ export default function SearchPage() {
   const { data: indexers } = useIndexers()
   const active = indexers?.filter((i) => i.searchable && !i.excluded).length
 
+  // TV: an on-screen keyboard types the query (no text field, so no TV keyboard),
+  // searching once typing pauses, as Netflix does.
+  const tv = isTV()
+  const [draft, setDraft] = useState(q)
+  const setQuery = (v: string) => {
+    const sp = new URLSearchParams(params)
+    if (v.trim()) sp.set('q', v.trim())
+    else sp.delete('q')
+    navigate(`/search?${sp}`, { replace: true })
+  }
+  useEffect(() => {
+    if (!tv) return
+    const v = draft.trim()
+    if (v === q || (v.length > 0 && v.length < 2)) return
+    const t = setTimeout(() => setQuery(v), 900)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tv, draft])
+
   const setType = (t: Filter) => {
     const sp = new URLSearchParams(params)
     if (t === 'all') sp.delete('type')
@@ -149,8 +170,8 @@ export default function SearchPage() {
     )
 
   const res = search.data
-  return (
-    <div className="mx-auto max-w-[110rem] space-y-6 px-[var(--gutter)] pb-20 pt-28">
+  const page = (
+    <div className={cn('min-w-0 space-y-6', !tv && 'mx-auto max-w-[110rem] px-[var(--gutter)] pb-20 pt-28')}>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-1">
           <p className="text-sm font-medium text-muted">{q ? 'Results for' : 'Browse'}</p>
@@ -218,6 +239,19 @@ export default function SearchPage() {
           )}
         </div>
       ) : null}
+    </div>
+  )
+  if (!tv) return page
+  return (
+    <div className="mx-auto grid max-w-[110rem] items-start gap-8 px-[var(--gutter)] pb-20 pt-28 lg:grid-cols-[20rem_minmax(0,1fr)]">
+      <aside className="space-y-3 lg:sticky lg:top-28">
+        <div aria-live="polite" className="flex h-14 items-center gap-0.5 overflow-hidden rounded-lg bg-white/10 px-4 text-2xl font-semibold">
+          {draft ? <span className="truncate">{draft}</span> : <span className="text-muted">Search</span>}
+          <span className="h-7 w-0.5 animate-pulse bg-accent" />
+        </div>
+        <TvKeyboard onChange={setDraft} onSubmit={() => setQuery(draft)} autoFocus />
+      </aside>
+      {page}
     </div>
   )
 }

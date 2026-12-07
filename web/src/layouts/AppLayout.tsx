@@ -10,6 +10,7 @@ import { useLiveEvents } from '@/data/live'
 import { cn } from '@/lib/format'
 import { magnetHref, parseMagnet } from '@/lib/magnet'
 import { Marquee } from '@/components/Marquee'
+import { isTV } from '@/lib/tv'
 
 const NAV = [
   { to: '/', label: 'Home', icon: Home, end: true },
@@ -49,6 +50,15 @@ function NavSearch() {
     if (type) sp.set('type', type)
     navigate(`/search?${sp}`)
   }
+
+  // On a TV the box would pop the TV's own keyboard: search has an on-screen one instead.
+  if (isTV() && !onSearchPage)
+    return (
+      <Button isIconOnly variant="ghost" aria-label="Search" onPress={() => navigate('/search')} className="shrink-0 text-white">
+        <Search className="size-5" />
+      </Button>
+    )
+  if (isTV()) return null
 
   if (!open)
     return (

@@ -4,6 +4,10 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App.tsx'
 import './index.css'
+import { enableSpatialNav, isTV } from './lib/tv'
+
+// TVs: the remote's arrows move focus across the page.
+if (isTV()) enableSpatialNav()
 
 const queryClient = new QueryClient({
   defaultOptions: {
