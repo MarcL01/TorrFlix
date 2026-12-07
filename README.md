@@ -52,8 +52,8 @@ Download the binary for your platform from the
 | Linux ARM64 (Raspberry Pi 4/5, ...) | `torrflix_linux_arm64` |
 | Windows x64 | `torrflix_windows_amd64.exe` |
 | Windows ARM64 | `torrflix_windows_arm64.exe` |
-| macOS Intel | `torrflix_darwin_amd64` |
-| macOS Apple silicon | `torrflix_darwin_arm64` |
+| macOS Intel | `torrflix_macos_amd64` |
+| macOS Apple silicon | `torrflix_macos_arm64` |
 
 ```sh
 chmod +x torrflix_linux_amd64 && mv torrflix_linux_amd64 torrflix
@@ -147,7 +147,7 @@ config and folders.
 
 ```sh
 mkdir -p ~/Applications/TorrFlix
-mv torrflix_darwin_arm64 ~/Applications/TorrFlix/torrflix          # Intel: torrflix_darwin_amd64
+mv torrflix_macos_arm64 ~/Applications/TorrFlix/torrflix           # Intel: torrflix_macos_amd64
 chmod +x ~/Applications/TorrFlix/torrflix
 xattr -d com.apple.quarantine ~/Applications/TorrFlix/torrflix     # downloaded binaries are quarantined
 ~/Applications/TorrFlix/torrflix service install                   # no sudo: runs as you, at login
