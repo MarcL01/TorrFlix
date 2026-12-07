@@ -20,6 +20,10 @@ export interface Playback {
   hlsUrl?: string;
   m3uUrl: string;
   mime: string;
+  /** RFC 6381 codecs of packageUrl: the video first, then each audio rendition (the default first) */
+  packageCodecs?: string[];
+  /** HLS master playlist packaged without ffmpeg (original video and audio, signed); only usable if the device decodes packageCodecs */
+  packageUrl?: string;
   poster?: string;
   /** ffmpeg remux; add v=copy|hvc1|h264 and t=<seconds> to start elsewhere */
   remuxUrl?: string;

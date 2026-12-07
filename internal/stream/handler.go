@@ -42,6 +42,7 @@ type Handler struct {
 
 	info infoCache
 	hls  hlsSessions
+	pkg  pkgCache
 }
 
 // Register attaches the raw routes.
@@ -368,6 +369,9 @@ func (h *Handler) Playback(ctx context.Context, userID, profileID, tid, idx int,
 			pb.HLSURL = fmt.Sprintf("/hls/%s/", tok)
 			pb.HLSCopy = len(pi.Keyframes) > 1
 		}
+	}
+	if !pb.BrowserPlayable {
+		pb.PackageURL, pb.PackageCodecs = h.pkgOffer(ctx, tid, idx, f.Name, tok, pi)
 	}
 	for _, s := range v.Files {
 		if !s.IsSubtitle {

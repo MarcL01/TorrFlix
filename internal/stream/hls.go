@@ -516,6 +516,10 @@ func (h *Handler) hlsServe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	mode := r.PathValue("mode")
+	if mode == "pkg" {
+		h.pkgServe(w, r, c.TorrentID, c.FileIndex, r.PathValue("file"))
+		return
+	}
 	if mode != VideoCopy && mode != VideoHVC1 && mode != VideoH264 {
 		http.NotFound(w, r)
 		return

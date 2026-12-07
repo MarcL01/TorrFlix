@@ -745,6 +745,17 @@
           "mime": {
             "type": "string"
           },
+          "packageCodecs": {
+            "description": "RFC 6381 codecs of packageUrl: the video first, then each audio rendition (the default first)",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "packageUrl": {
+            "description": "HLS master playlist packaged without ffmpeg (original video and audio, signed); only usable if the device decodes packageCodecs",
+            "type": "string"
+          },
           "poster": {
             "type": "string"
           },

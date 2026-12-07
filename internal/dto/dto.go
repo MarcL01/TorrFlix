@@ -403,6 +403,8 @@ type Playback struct {
 	DurationSec     float64    `json:"durationSec,omitempty" doc:"from the file header or ffprobe; the remux stream itself carries no duration"`
 	HLSURL          string     `json:"hlsUrl,omitempty" doc:"HLS base: append <copy|hvc1|h264>/index.m3u8 (signed, works without cookies, e.g. AirPlay)"`
 	HLSCopy         bool       `json:"hlsCopy,omitempty" doc:"keyframes are known, so HLS can pass the video through (copy/hvc1)"`
+	PackageURL      string     `json:"packageUrl,omitempty" doc:"HLS master playlist packaged without ffmpeg (original video and audio, signed); only usable if the device decodes packageCodecs"`
+	PackageCodecs   []string   `json:"packageCodecs,omitempty" doc:"RFC 6381 codecs of packageUrl: the video first, then each audio rendition (the default first)"`
 	Subtitles       []Subtitle `json:"subtitles"`
 	ResumeAt        *float64   `json:"resumeAt,omitempty"`
 	Title           string     `json:"title"`

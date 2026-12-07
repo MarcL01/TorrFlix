@@ -262,6 +262,10 @@ export interface Playback {
   hlsUrl?: string
   /** The keyframes are known, so HLS can pass the video through (copy/hvc1). */
   hlsCopy?: boolean
+  /** HLS master playlist packaged without ffmpeg: the original video and audio, so only for devices that decode packageCodecs. */
+  packageUrl?: string
+  /** RFC 6381 codecs of packageUrl: the video first, then each audio rendition (the default first). */
+  packageCodecs?: string[]
   subtitles: { label: string; lang?: string; url: string }[]
   resumeAt?: number
   title: string
