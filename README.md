@@ -20,7 +20,7 @@ connections are refused).
 - **Never seeds**: uploads disabled, inbound peers refused, torrents leave the swarm when complete
 - **VPN kill switch**: optionally bind all torrent traffic to one interface (`wg0`, `tun0`, …); traffic waits while it's down
 - **Cast from your own device**: Chromecast and AirPlay from the browser, or open in VLC / Infuse / IINA (or any player via `.m3u`)
-- **One binary**: no Docker, no CGo; runs as a service on Linux/macOS or in a terminal on Windows
+- **One binary**: no Docker, no CGo; [starts on boot](#start-on-boot) on Linux, macOS and Windows
 
 ## Screenshots
 
@@ -31,7 +31,7 @@ connections are refused).
 | ![Search results grouped by title](docs/screenshots/search.jpg) | ![Video player with cast and external player controls](docs/screenshots/player.jpg) |
 | **Search:** releases grouped under the title they belong to | **Player:** subtitles, speed, PiP, AirPlay, Chromecast, "Open in…" |
 | ![Downloads with live progress](docs/screenshots/downloads.jpg) | ![Indexer selection](docs/screenshots/indexers.jpg) |
-| **Downloads:** live progress, pause/resume, file picker, upload stuck at 0 B | **Indexers:** auto-discovered from Prowlarr, all on by default |
+| **Downloads:** live progress, add a magnet link, pause/resume, save files to your device, upload stuck at 0 B | **Search settings:** the Prowlarr API key is never shown again once saved; indexers are auto-discovered, all on by default |
 | ![Who's watching? profile picker](docs/screenshots/profiles.jpg) | ![Managing profiles in Settings](docs/screenshots/manage-profiles.jpg) |
 | **Profiles:** pick who's watching; locked profiles ask for their PIN | **Manage profiles:** names, colours and PINs; the owner adds and removes them |
 
@@ -74,6 +74,139 @@ TorrFlix writes these to `torrflix.toml` (in your OS config dir, or the `--confi
 restarts itself; until then the torrent client stays off. Then go to **Settings -> Search** and
 enter your Prowlarr URL and API key. Everything else is optional.
 
+### Start on boot
+
+Run TorrFlix in the background so it starts with the machine and restarts if it stops. Pick your OS:
+
+<details>
+<summary><b>Linux (systemd)</b>: Debian, Ubuntu, Fedora, Arch, Raspberry Pi OS, …</summary>
+
+<br>
+
+TorrFlix installs its own systemd unit. It runs as a dedicated user and keeps its config and
+database in that user's home, `/var/lib/torrflix`.
+
+```sh
+# 1. Put the binary where it will live; the service runs it from this path.
+sudo install -m 755 torrflix_linux_amd64 /usr/local/bin/torrflix     # or torrflix_linux_arm64
+
+# 2. Create a system user to run it.
+sudo useradd --system --create-home --home-dir /var/lib/torrflix --shell /usr/sbin/nologin torrflix
+
+# 3. Install the service (enabled at boot) and start it.
+sudo torrflix service install --user torrflix --config /var/lib/torrflix/torrflix.toml
+sudo torrflix service start
+```
+
+Then open `http://<server-ip>:8080` for the first-run setup. If a firewall is on, allow the port
+(for example `sudo ufw allow 8080/tcp`).
+
+**Downloads folder.** The service user has to be able to write to it. The default is
+`/var/lib/torrflix/Downloads/TorrFlix`. To use another disk, create the folder and hand it to the
+service user *before* picking it in setup:
+
+```sh
+sudo mkdir -p /srv/media/torrflix && sudo chown torrflix: /srv/media/torrflix
+```
+
+For a folder another app shares (Jellyfin, Plex, Samba, …), add `torrflix` to that folder's group
+instead: `sudo usermod -aG media torrflix`. The group also needs write access.
+
+**Everyday commands**
+
+| | |
+| --- | --- |
+| Logs | `journalctl -u torrflix -f` |
+| Status | `systemctl status torrflix` |
+| Stop / start / restart | `sudo torrflix service stop` (or `start`, `restart`) |
+| Upgrade | `sudo install -m 755 torrflix_linux_amd64 /usr/local/bin/torrflix && sudo systemctl restart torrflix` |
+| Remove | `sudo torrflix service stop && sudo torrflix service uninstall` (your files in `/var/lib/torrflix` stay) |
+
+**Good to know**
+
+- The unit is `/etc/systemd/system/torrflix.service`. It starts after the network is online and
+  restarts TorrFlix if it exits.
+- The unit grants `CAP_NET_RAW`, so binding torrent traffic to a VPN interface works without root.
+  The interface doesn't have to be up at boot: TorrFlix waits for it.
+- Environment overrides (`TORRFLIX_LISTEN=127.0.0.1:8080`, …) can go in `/etc/sysconfig/torrflix`,
+  one `KEY=value` per line. The unit reads that file if it exists, even on Debian/Ubuntu. Restart
+  after editing it.
+- To change the unit's flags, `uninstall` and `install` again; editing the unit by hand also works.
+- Optional: install `ffmpeg` (`sudo apt install ffmpeg`) so files browsers can't play natively
+  still stream.
+
+</details>
+
+<details>
+<summary><b>macOS (launchd)</b></summary>
+
+<br>
+
+TorrFlix installs a LaunchAgent that starts when you log in and runs as you, with your usual
+config and folders.
+
+```sh
+mkdir -p ~/Applications/TorrFlix
+mv torrflix_darwin_arm64 ~/Applications/TorrFlix/torrflix          # Intel: torrflix_darwin_amd64
+chmod +x ~/Applications/TorrFlix/torrflix
+xattr -d com.apple.quarantine ~/Applications/TorrFlix/torrflix     # downloaded binaries are quarantined
+~/Applications/TorrFlix/torrflix service install                   # no sudo: runs as you, at login
+~/Applications/TorrFlix/torrflix service start
+```
+
+Then open <http://localhost:8080>.
+
+- **Logs:** `~/torrflix.err.log`.
+- **Stop or remove:** `torrflix service stop` and `torrflix service uninstall` (full path as above).
+- **Upgrade:** replace the binary, run `xattr -d` on it again, then `torrflix service restart`.
+- **Start at boot without logging in:** install with `sudo … service install --user <you>`. That
+  makes a LaunchDaemon instead, which logs to `/var/log/torrflix.err.log`.
+
+</details>
+
+<details>
+<summary><b>Windows (Task Scheduler)</b></summary>
+
+<br>
+
+`torrflix service` isn't available on Windows. A scheduled task does the same job: it starts at
+boot with no window, runs as your account, and restarts TorrFlix if it stops. In an **elevated**
+PowerShell:
+
+```powershell
+$dir = "$env:LOCALAPPDATA\TorrFlix"
+New-Item -ItemType Directory -Force $dir | Out-Null
+Move-Item .\torrflix_windows_amd64.exe "$dir\torrflix.exe"    # ARM: torrflix_windows_arm64.exe
+Unblock-File "$dir\torrflix.exe"
+$exe = "$dir\torrflix.exe"
+
+# Let other devices on your home network reach it (no prompt appears when it runs hidden).
+New-NetFirewallRule -DisplayName "TorrFlix" -Direction Inbound -Program $exe -Action Allow -Profile Private
+
+$task = New-ScheduledTask `
+  -Action    (New-ScheduledTaskAction -Execute $exe -WorkingDirectory $dir) `
+  -Trigger   (New-ScheduledTaskTrigger -AtStartup) `
+  -Principal (New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType S4U) `
+  -Settings  (New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 `
+                -RestartInterval (New-TimeSpan -Minutes 1) -StartWhenAvailable `
+                -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries)
+Register-ScheduledTask -TaskName "TorrFlix" -InputObject $task
+Start-ScheduledTask -TaskName "TorrFlix"
+```
+
+Then open <http://localhost:8080>.
+
+- **Stop / start:** `Stop-ScheduledTask TorrFlix` / `Start-ScheduledTask TorrFlix`.
+- **Upgrade:** stop the task, replace `torrflix.exe`, run `Unblock-File` on it, then start the task.
+- **Remove:** `Unregister-ScheduledTask TorrFlix` and `Remove-NetFirewallRule -DisplayName TorrFlix`.
+- **Logs:** the hidden task has no console. To watch logs, stop the task and run `torrflix.exe` in
+  a terminal.
+- **Network shares:** the hidden (S4U) task can't use your saved network-share logins, so keep the
+  downloads folder on a local drive. Or open the task in Task Scheduler and switch it to "Run only
+  when user is logged on".
+
+</details>
+
 ### Profiles
 
 Setup also creates the **owner profile**. Add more under **Settings -> Profiles** (up to 8), each with an
@@ -87,8 +220,6 @@ optional 4-digit PIN. After signing in, everyone picks their profile from "Who's
 PINs keep household members out of each other's profiles; they are not a security boundary for the server
 itself (anyone who can sign in can see the shared library). With `auth.disabled`, the proxy-authenticated
 user lands on the same picker.
-
-Targets: linux amd64/arm64/armv7, macOS amd64/arm64, Windows amd64/arm64, FreeBSD amd64.
 
 ## Configuration
 
@@ -117,18 +248,8 @@ environment variable `TORRFLIX_<SECTION>_<KEY>` (e.g. `TORRFLIX_TORRENT_INTERFAC
 
 There is no inbound listen port: TorrFlix only makes outbound peer connections.
 
-Prowlarr, TMDB and Trakt keys are stored in the database and edited in the UI.
-
-## Run as a service
-
-```sh
-sudo ./torrflix service install --config /etc/torrflix/torrflix.toml --user torrflix
-sudo ./torrflix service start
-```
-
-Uses systemd (Linux, with `network-online.target` ordering and `CAP_NET_RAW` for interface
-binding), launchd (macOS) or the Windows Service Manager (Windows). Also `uninstall`, `stop`,
-`restart`, `status`.
+Prowlarr, TMDB and Trakt keys are stored in the database and set in the UI. Once saved they are
+write-only: the UI shows a mask and a **Replace** button, and the API never returns them.
 
 ## Reverse proxy
 
@@ -169,7 +290,7 @@ to that interface. When it goes down, torrent traffic stops and resumes when it 
 no fallback to the default route. Prowlarr and metadata requests are not torrent traffic and use
 the normal route.
 
-* **Linux**: `SO_BINDTODEVICE`. Needs `CAP_NET_RAW` (the service unit grants it) or root.
+* **Linux**: `SO_BINDTODEVICE`. Needs `CAP_NET_RAW` (the [Linux service](#start-on-boot) grants it) or root.
   Verify with `ss -tunp | grep torrflix`.
 * **macOS**: `IP_BOUND_IF`. Verify with `lsof -i -a -p $(pgrep torrflix)`.
 * **Windows**: best effort (`IP_UNICAST_IF` plus binding the interface address). Verify with
@@ -177,12 +298,12 @@ the normal route.
 
 ## Development
 
-Requirements: Go 1.27+, Node 22+, pnpm.
+Requirements: Go 1.27+, Node 24 (what CI uses) and pnpm (the version is pinned in `web/package.json`).
 
 ```sh
 go run ./cmd/torrflix --config ./torrflix.toml   # backend on :8080
-pnpm -C web install && pnpm -C web dev           # UI on :5173, proxies /api and /stream
-torrflix openapi > web/openapi.json && pnpm -C web gen:api   # after API changes
+pnpm -C web install && pnpm -C web dev           # UI on :5173, proxies the API and stream routes
+go run ./cmd/torrflix openapi > web/openapi.json && pnpm -C web gen:api   # after API changes
 ```
 
 Builds use `CGO_ENABLED=0` and `-tags nosqlite` (SQLite is the pure-Go modernc driver).
