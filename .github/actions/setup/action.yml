@@ -1,0 +1,25 @@
+name: Set up toolchains
+description: Go from go.mod, and optionally pnpm + Node for the web UI (pnpm version from web/package.json).
+inputs:
+  web:
+    description: Also install pnpm and Node for the web UI
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: go.mod
+        cache-dependency-path: go.sum
+
+    - if: inputs.web == 'true'
+      uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      with:
+        package_json_file: web/package.json
+
+    - if: inputs.web == 'true'
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 24
+        cache: pnpm
+        cache-dependency-path: web/pnpm-lock.yaml

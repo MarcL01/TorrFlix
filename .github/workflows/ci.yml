@@ -1,0 +1,51 @@
+# Every step here is a `go run ./tools/ci ...` command you can run locally.
+#
+# Public-repo safety:
+# - `pull_request` (never `pull_request_target`): fork PRs run with a read-only
+#   token and no secrets, and the repo requires your approval before workflows
+#   from outside contributors run at all (see `go run ./tools/ci repo`).
+# - Read-only token for every job, credentials not persisted, actions pinned by SHA.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: go run ./tools/ci check
+
+  test:
+    name: test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # Linux is covered by `check`; these catch per-OS code such as the VPN interface binding.
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          web: "false"
+      - run: go run ./tools/ci test

@@ -50,7 +50,7 @@ Usage:
 func main() {
 	args := os.Args[1:]
 	cmd := "serve"
-	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+	if len(args) > 0 && (!strings.HasPrefix(args[0], "-") || args[0] == "--version" || args[0] == "-v") {
 		cmd, args = args[0], args[1:]
 	}
 	switch cmd {
