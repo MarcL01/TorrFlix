@@ -119,7 +119,7 @@ instead: `sudo usermod -aG media torrflix`. The group also needs write access.
 | Logs | `journalctl -u torrflix -f` |
 | Status | `systemctl status torrflix` |
 | Stop / start / restart | `sudo torrflix service stop` (or `start`, `restart`) |
-| Upgrade | `sudo install -m 755 torrflix_linux_amd64 /usr/local/bin/torrflix && sudo systemctl restart torrflix` |
+| Upgrade | `curl -fLo /tmp/torrflix https://github.com/MarcL01/TorrFlix/releases/latest/download/torrflix_linux_amd64 && sudo install -m 755 /tmp/torrflix /usr/local/bin/torrflix && sudo systemctl restart torrflix && torrflix version` (`_arm64` on ARM) |
 | Remove | `sudo torrflix service stop && sudo torrflix service uninstall` (your files in `/var/lib/torrflix` stay) |
 
 **Good to know**
