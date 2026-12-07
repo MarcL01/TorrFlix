@@ -34,6 +34,9 @@ func (s *Server) getProwlarr(ctx context.Context, in *Empty) (*out[ProwlarrSetti
 }
 
 func (s *Server) putProwlarr(ctx context.Context, in *bodyIn[ProwlarrInput]) (*out[ProwlarrSettingsSaved], error) {
+	if err := requireOwner(ctx); err != nil {
+		return nil, err
+	}
 	if strings.TrimSpace(in.Body.URL) == "" {
 		return nil, badRequest("url is required")
 	}
@@ -49,6 +52,9 @@ func (s *Server) putProwlarr(ctx context.Context, in *bodyIn[ProwlarrInput]) (*o
 }
 
 func (s *Server) testProwlarr(ctx context.Context, in *bodyIn[ProwlarrInput]) (*out[ProwlarrTestResult], error) {
+	if err := requireOwner(ctx); err != nil {
+		return nil, err
+	}
 	return &out[ProwlarrTestResult]{s.Search.Test(ctx, in.Body.URL, in.Body.APIKey)}, nil
 }
 
@@ -61,6 +67,9 @@ func (s *Server) getMetadata(ctx context.Context, in *Empty) (*out[MetadataSetti
 }
 
 func (s *Server) putMetadata(ctx context.Context, in *bodyIn[MetadataSettingsInput]) (*out[MetadataSettings], error) {
+	if err := requireOwner(ctx); err != nil {
+		return nil, err
+	}
 	m, err := s.Settings.Metadata(ctx)
 	if err != nil {
 		return nil, err
@@ -93,6 +102,9 @@ func (s *Server) listIndexers(ctx context.Context, in *Empty) (*out[[]Indexer], 
 }
 
 func (s *Server) syncIndexers(ctx context.Context, in *Empty) (*out[[]Indexer], error) {
+	if err := requireOwner(ctx); err != nil {
+		return nil, err
+	}
 	l, err := s.Search.Sync(ctx)
 	if err != nil {
 		return nil, mapErr(err)
@@ -101,6 +113,9 @@ func (s *Server) syncIndexers(ctx context.Context, in *Empty) (*out[[]Indexer], 
 }
 
 func (s *Server) putSelection(ctx context.Context, in *bodyIn[IndexerSelection]) (*out[[]Indexer], error) {
+	if err := requireOwner(ctx); err != nil {
+		return nil, err
+	}
 	l, err := s.Search.SetExcluded(ctx, nonNil(in.Body.ExcludedIDs))
 	if err != nil {
 		return nil, err

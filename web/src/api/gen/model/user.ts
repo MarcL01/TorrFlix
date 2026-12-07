@@ -6,10 +6,12 @@
  * TorrFlix: self-hosted torrent streaming. Search is Prowlarr-only; torrents are never seeded.
  * OpenAPI spec version: dev
  */
+import type { Profile } from './profile';
 
 export interface User {
   createdAt: string;
   id: number;
   lastLoginAt?: string;
+  profile?: Profile | null;
   username: string;
 }

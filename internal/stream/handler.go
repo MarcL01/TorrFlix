@@ -16,8 +16,8 @@ import (
 	"time"
 
 	"github.com/torrflix/torrflix/ent"
+	entprofile "github.com/torrflix/torrflix/ent/profile"
 	enttorrent "github.com/torrflix/torrflix/ent/torrent"
-	entuser "github.com/torrflix/torrflix/ent/user"
 	entwatch "github.com/torrflix/torrflix/ent/watchprogress"
 	"github.com/torrflix/torrflix/internal/dto"
 	"github.com/torrflix/torrflix/internal/engine"
@@ -292,7 +292,7 @@ func (h *Handler) subtitle(w http.ResponseWriter, r *http.Request) {
 // ---- playback description ----------------------------------------------
 
 // Playback builds the Playback DTO for a file. base is the externally visible origin.
-func (h *Handler) Playback(ctx context.Context, userID, tid, idx int, base string) (dto.Playback, error) {
+func (h *Handler) Playback(ctx context.Context, userID, profileID, tid, idx int, base string) (dto.Playback, error) {
 	base = strings.TrimRight(base, "/")
 	v, err := h.Eng.View(ctx, tid)
 	if err != nil {
@@ -330,7 +330,10 @@ func (h *Handler) Playback(ctx context.Context, userID, tid, idx int, base strin
 		pb.Subtitles = append(pb.Subtitles, dto.Subtitle{Label: label, Lang: GuessLang(s.Name),
 			URL: fmt.Sprintf("/sub/%s/%d.vtt", tok, s.Index)})
 	}
-	if wp, err := h.DB.WatchProgress.Query().Where(entwatch.HasUserWith(entuser.ID(userID)),
+	if profileID <= 0 {
+		return pb, nil // no profile selected: no resume position
+	}
+	if wp, err := h.DB.WatchProgress.Query().Where(entwatch.HasProfileWith(entprofile.ID(profileID)),
 		entwatch.HasTorrentWith(enttorrent.ID(tid)), entwatch.FileIndex(idx)).Only(ctx); err == nil {
 		if wp.PositionSec > 5 && (wp.DurationSec == 0 || wp.PositionSec < wp.DurationSec-30) {
 			p := wp.PositionSec

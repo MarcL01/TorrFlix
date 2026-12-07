@@ -7,6 +7,7 @@ import { AppLayout } from '@/layouts/AppLayout'
 import { LoginPage, SetupPage } from '@/pages/Auth'
 import DownloadsPage from '@/pages/Downloads'
 import HomePage from '@/pages/Home'
+import ProfilesPage from '@/pages/Profiles'
 import SearchPage from '@/pages/Search'
 import SettingsPage from '@/pages/Settings'
 import TitlePage from '@/pages/Title'
@@ -22,7 +23,7 @@ function FullscreenSpinner() {
   )
 }
 
-/** Gate: first run → /setup, no session → /login (remembering where you were). */
+/** Gate: first run → /setup, no session → /login, no profile picked → /profiles (remembering where you were). */
 function RequireAuth() {
   const loc = useLocation()
   const navigate = useNavigate()
@@ -30,15 +31,23 @@ function RequireAuth() {
   const me = useMe()
 
   useEffect(() => {
-    const on = () => navigate('/login', { replace: true, state: { from: loc.pathname + loc.search } })
-    window.addEventListener('torrflix:unauthorized', on)
-    return () => window.removeEventListener('torrflix:unauthorized', on)
+    const state = { from: loc.pathname + loc.search }
+    const login = () => navigate('/login', { replace: true, state })
+    const pick = () => navigate('/profiles', { replace: true, state })
+    window.addEventListener('torrflix:unauthorized', login)
+    window.addEventListener('torrflix:profile-required', pick)
+    return () => {
+      window.removeEventListener('torrflix:unauthorized', login)
+      window.removeEventListener('torrflix:profile-required', pick)
+    }
   }, [navigate, loc.pathname, loc.search])
 
   if (setup.isLoading || (me.isLoading && !setup.data?.authDisabled)) return <FullscreenSpinner />
   if (setup.data?.needsSetup) return <Navigate to="/setup" replace />
   if (!setup.data?.authDisabled && me.error instanceof ApiError && me.error.status === 401)
     return <Navigate to="/login" replace state={{ from: loc.pathname + loc.search }} />
+  if (me.data && !me.data.profile && loc.pathname !== '/profiles')
+    return <Navigate to="/profiles" replace state={{ from: loc.pathname + loc.search }} />
   return <Outlet />
 }
 
@@ -68,6 +77,7 @@ const router = createBrowserRouter([
       {
         element: <RequireAuth />,
         children: [
+          { path: '/profiles', element: <ProfilesPage /> },
           {
             path: '/watch/:torrentId/:fileIndex',
             element: (

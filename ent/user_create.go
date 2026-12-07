@@ -13,7 +13,6 @@ import (
 	"entgo.io/ent/schema/field"
 	"github.com/torrflix/torrflix/ent/session"
 	"github.com/torrflix/torrflix/ent/user"
-	"github.com/torrflix/torrflix/ent/watchprogress"
 )
 
 // UserCreate is the builder for creating a User entity.
@@ -77,21 +76,6 @@ func (_c *UserCreate) AddSessions(v ...*Session) *UserCreate {
 		ids[i] = v[i].ID
 	}
 	return _c.AddSessionIDs(ids...)
-}
-
-// AddProgresIDs adds the "progress" edge to the WatchProgress entity by IDs.
-func (_c *UserCreate) AddProgresIDs(ids ...int) *UserCreate {
-	_c.mutation.AddProgresIDs(ids...)
-	return _c
-}
-
-// AddProgress adds the "progress" edges to the WatchProgress entity.
-func (_c *UserCreate) AddProgress(v ...*WatchProgress) *UserCreate {
-	ids := make([]int, len(v))
-	for i := range v {
-		ids[i] = v[i].ID
-	}
-	return _c.AddProgresIDs(ids...)
 }
 
 // Mutation returns the UserMutation object of the builder.
@@ -203,22 +187,6 @@ func (_c *UserCreate) createSpec() (*User, *sqlgraph.CreateSpec) {
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(session.FieldID, field.TypeInt),
-			},
-		}
-		for _, k := range nodes {
-			edge.Target.Nodes = append(edge.Target.Nodes, k)
-		}
-		_spec.Edges = append(_spec.Edges, edge)
-	}
-	if nodes := _c.mutation.ProgressIDs(); len(nodes) > 0 {
-		edge := &sqlgraph.EdgeSpec{
-			Rel:     sqlgraph.O2M,
-			Inverse: false,
-			Table:   user.ProgressTable,
-			Columns: []string{user.ProgressColumn},
-			Bidi:    false,
-			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(watchprogress.FieldID, field.TypeInt),
 			},
 		}
 		for _, k := range nodes {

@@ -14,6 +14,7 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"github.com/torrflix/torrflix/ent/indexer"
 	"github.com/torrflix/torrflix/ent/metacache"
+	"github.com/torrflix/torrflix/ent/profile"
 	"github.com/torrflix/torrflix/ent/session"
 	"github.com/torrflix/torrflix/ent/setting"
 	"github.com/torrflix/torrflix/ent/torrent"
@@ -82,6 +83,7 @@ func checkColumn(t, c string) error {
 		columnCheck = sql.NewColumnCheck(map[string]func(string) bool{
 			indexer.Table:       indexer.ValidColumn,
 			metacache.Table:     metacache.ValidColumn,
+			profile.Table:       profile.ValidColumn,
 			session.Table:       session.ValidColumn,
 			setting.Table:       setting.ValidColumn,
 			torrent.Table:       torrent.ValidColumn,

@@ -10,6 +10,8 @@ import type {
   MetaType,
   MetadataSettings,
   Playback,
+  Profile,
+  ProfileInput,
   ProwlarrSettings,
   ProwlarrTestResult,
   Release,
@@ -36,6 +38,7 @@ export const qk = {
   prowlarr: ['settings', 'prowlarr'] as const,
   metadata: ['settings', 'metadata'] as const,
   indexers: ['indexers'] as const,
+  profiles: ['profiles'] as const,
 }
 
 const ACTIVE: TorrentStatus[] = ['resolving', 'fetching_metadata', 'queued', 'downloading']
@@ -57,7 +60,7 @@ export const useMe = () =>
 export function useSetup() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (b: { username: string; password: string }) => api<User>('POST', '/api/setup', b),
+    mutationFn: (b: { username: string; password: string; profileName?: string }) => api<User>('POST', '/api/setup', b),
     onSuccess: (u) => {
       qc.setQueryData(qk.me, u)
       qc.setQueryData<SetupStatus>(qk.setup, (s) => (s ? { ...s, needsSetup: false } : s))
@@ -81,6 +84,56 @@ export function useLogout() {
       qc.clear()
       window.location.assign('/login')
     },
+  })
+}
+
+/* ── Profiles ────────────────────────────────────────────── */
+
+export const useProfiles = () =>
+  useQuery({ queryKey: qk.profiles, queryFn: () => api<Profile[]>('GET', '/api/profiles') })
+
+/** The active profile (null until picked). */
+export const useProfile = () => useMe().data?.profile ?? null
+export const useIsOwner = () => useProfile()?.isOwner ?? false
+
+export function useSelectProfile() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, pin }: { id: number; pin?: string }) =>
+      api<Profile>('POST', `/api/profiles/${id}/select`, pin ? { pin } : {}),
+    onSuccess: (p) => {
+      // Continue Watching, resume points and anything else per-profile must not leak across.
+      qc.removeQueries({ predicate: (q) => !['setup', 'me', 'profiles'].includes(String(q.queryKey[0])) })
+      qc.setQueryData<User>(qk.me, (u) => (u ? { ...u, profile: p } : u))
+    },
+  })
+}
+
+export function useCreateProfile() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (b: ProfileInput) => api<Profile>('POST', '/api/profiles', b),
+    onSuccess: (p) => qc.setQueryData<Profile[]>(qk.profiles, (l) => (l ? [...l, p] : [p])),
+  })
+}
+
+export function useUpdateProfile() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, ...b }: { id: number; name?: string; avatar?: ProfileInput['avatar']; pin?: string }) =>
+      api<Profile>('PUT', `/api/profiles/${id}`, b),
+    onSuccess: (p) => {
+      qc.setQueryData<Profile[]>(qk.profiles, (l) => l?.map((x) => (x.id === p.id ? p : x)))
+      qc.setQueryData<User>(qk.me, (u) => (u?.profile?.id === p.id ? { ...u, profile: p } : u))
+    },
+  })
+}
+
+export function useDeleteProfile() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => api<void>('DELETE', `/api/profiles/${id}`),
+    onSuccess: (_v, id) => qc.setQueryData<Profile[]>(qk.profiles, (l) => l?.filter((x) => x.id !== id)),
   })
 }
 

@@ -50,18 +50,19 @@ export function SetupPage() {
   const [username, setUsername] = useState('admin')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
+  const [profileName, setProfileName] = useState('')
 
   // Fresh setup → straight to Prowlarr; otherwise someone already owns this server.
   if (status.data && !status.data.needsSetup) return <Navigate to={setup.isSuccess ? '/settings' : '/'} replace />
 
   return (
-    <Shell title="Welcome to TorrFlix" subtitle="Create the admin account. You’ll connect Prowlarr next.">
+    <Shell title="Welcome to TorrFlix" subtitle="Create the admin account and your owner profile. You’ll connect Prowlarr next.">
       <Form
         className="space-y-4"
         validationBehavior="aria"
         onSubmit={(e) => {
           e.preventDefault()
-          setup.mutate({ username: username.trim(), password })
+          setup.mutate({ username: username.trim(), password, ...(profileName.trim() && { profileName: profileName.trim() }) })
         }}
       >
         <TextField isRequired name="username" value={username} onChange={setUsername} autoComplete="username">
@@ -94,6 +95,11 @@ export function SetupPage() {
           <Label>Confirm password</Label>
           <Input />
           <FieldError />
+        </TextField>
+        <TextField name="profileName" value={profileName} onChange={setProfileName} maxLength={24}>
+          <Label>Your profile name</Label>
+          <Input placeholder={username.trim().slice(0, 24) || 'admin'} />
+          <Description>Shown on “Who’s watching?”. You can add more profiles later.</Description>
         </TextField>
         {setup.error && <p className="text-sm text-danger" role="alert">{setup.error.message}</p>}
         <Button type="submit" fullWidth size="lg" className="font-bold" isDisabled={setup.isPending || password.length < 10 || password !== confirm}>

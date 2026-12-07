@@ -24,19 +24,19 @@ const (
 	FieldDurationSec = "duration_sec"
 	// FieldUpdatedAt holds the string denoting the updated_at field in the database.
 	FieldUpdatedAt = "updated_at"
-	// EdgeUser holds the string denoting the user edge name in mutations.
-	EdgeUser = "user"
+	// EdgeProfile holds the string denoting the profile edge name in mutations.
+	EdgeProfile = "profile"
 	// EdgeTorrent holds the string denoting the torrent edge name in mutations.
 	EdgeTorrent = "torrent"
 	// Table holds the table name of the watchprogress in the database.
 	Table = "watch_progresses"
-	// UserTable is the table that holds the user relation/edge.
-	UserTable = "watch_progresses"
-	// UserInverseTable is the table name for the User entity.
-	// It exists in this package in order to avoid circular dependency with the "user" package.
-	UserInverseTable = "users"
-	// UserColumn is the table column denoting the user relation/edge.
-	UserColumn = "user_progress"
+	// ProfileTable is the table that holds the profile relation/edge.
+	ProfileTable = "watch_progresses"
+	// ProfileInverseTable is the table name for the Profile entity.
+	// It exists in this package in order to avoid circular dependency with the "profile" package.
+	ProfileInverseTable = "profiles"
+	// ProfileColumn is the table column denoting the profile relation/edge.
+	ProfileColumn = "profile_progress"
 	// TorrentTable is the table that holds the torrent relation/edge.
 	TorrentTable = "watch_progresses"
 	// TorrentInverseTable is the table name for the Torrent entity.
@@ -59,8 +59,8 @@ var Columns = []string{
 // ForeignKeys holds the SQL foreign-keys that are owned by the "watch_progresses"
 // table and are not defined as standalone fields in the schema.
 var ForeignKeys = []string{
+	"profile_progress",
 	"torrent_progress",
-	"user_progress",
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -120,10 +120,10 @@ func ByUpdatedAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldUpdatedAt, opts...).ToFunc()
 }
 
-// ByUserField orders the results by user field.
-func ByUserField(field string, opts ...sql.OrderTermOption) OrderOption {
+// ByProfileField orders the results by profile field.
+func ByProfileField(field string, opts ...sql.OrderTermOption) OrderOption {
 	return func(s *sql.Selector) {
-		sqlgraph.OrderByNeighborTerms(s, newUserStep(), sql.OrderByField(field, opts...))
+		sqlgraph.OrderByNeighborTerms(s, newProfileStep(), sql.OrderByField(field, opts...))
 	}
 }
 
@@ -133,11 +133,11 @@ func ByTorrentField(field string, opts ...sql.OrderTermOption) OrderOption {
 		sqlgraph.OrderByNeighborTerms(s, newTorrentStep(), sql.OrderByField(field, opts...))
 	}
 }
-func newUserStep() *sqlgraph.Step {
+func newProfileStep() *sqlgraph.Step {
 	return sqlgraph.NewStep(
 		sqlgraph.From(Table, FieldID),
-		sqlgraph.To(UserInverseTable, FieldID),
-		sqlgraph.Edge(sqlgraph.M2O, true, UserTable, UserColumn),
+		sqlgraph.To(ProfileInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.M2O, true, ProfileTable, ProfileColumn),
 	)
 }
 func newTorrentStep() *sqlgraph.Step {

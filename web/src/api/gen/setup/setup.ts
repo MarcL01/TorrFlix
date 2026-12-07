@@ -26,8 +26,8 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
-  Credentials,
   ErrorModel,
+  SetupInput,
   SetupStatus,
   User
 } from '../model';
@@ -228,16 +228,16 @@ export const getCompleteSetupUrl = () => {
 }
 
 /**
- * @summary Create the admin account (only while no user exists)
+ * @summary Create the admin account and owner profile (only while no user exists)
  */
-export const completeSetup = async (credentials: Credentials, options?: Parameters<typeof apiFetch>[1]): Promise<completeSetupResponse> => {
+export const completeSetup = async (setupInput: SetupInput, options?: Parameters<typeof apiFetch>[1]): Promise<completeSetupResponse> => {
 
   return apiFetch<completeSetupResponse>(getCompleteSetupUrl(),
   {
     ...options,
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(credentials)
+    body: JSON.stringify(setupInput)
   }
 );}
 
@@ -275,11 +275,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type CompleteSetupMutationResult = NonNullable<Awaited<ReturnType<typeof completeSetup>>>
-    export type CompleteSetupMutationBody = Credentials
+    export type CompleteSetupMutationBody = SetupInput
     export type CompleteSetupMutationError = ErrorModel
-    export type CompleteSetupMutationVariables = {data: Credentials}
+    export type CompleteSetupMutationVariables = {data: SetupInput}
 
-    /** @summary Create the admin account (only while no user exists) */
+    /** @summary Create the admin account and owner profile (only while no user exists) */
 export const useCompleteSetup = <TError = ErrorModel,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof completeSetup>>, TError,CompleteSetupMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient): UseMutationResult<

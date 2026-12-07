@@ -1,6 +1,7 @@
 import { Button } from '@heroui/react'
 import { AlertOctagon, Plug, RotateCcw } from 'lucide-react'
 import { useNavigate } from 'react-router'
+import { useIsOwner } from '@/data/hooks'
 import { cn } from '@/lib/format'
 import { isProwlarrMissing } from '@/lib/media'
 
@@ -33,19 +34,23 @@ export function EmptyState({
 
 export function ProwlarrCta({ className }: { className?: string }) {
   const navigate = useNavigate()
+  const isOwner = useIsOwner()
   return (
     <EmptyState
       icon={Plug}
       title="Connect Prowlarr to search"
       className={className}
       action={
-        <Button className="font-semibold" onPress={() => navigate('/settings')}>
-          Set up Prowlarr
-        </Button>
+        isOwner ? (
+          <Button className="font-semibold" onPress={() => navigate('/settings')}>
+            Set up Prowlarr
+          </Button>
+        ) : undefined
       }
     >
-      TorrFlix searches exclusively through Prowlarr. Enter its URL and API key once — every indexer is picked up
-      automatically.
+      {isOwner
+        ? 'TorrFlix searches exclusively through Prowlarr. Enter its URL and API key once — every indexer is picked up automatically.'
+        : 'TorrFlix searches through Prowlarr, which isn’t connected yet. Ask the owner profile to set it up in Settings.'}
     </EmptyState>
   )
 }

@@ -24,8 +24,6 @@ const (
 	FieldLastLoginAt = "last_login_at"
 	// EdgeSessions holds the string denoting the sessions edge name in mutations.
 	EdgeSessions = "sessions"
-	// EdgeProgress holds the string denoting the progress edge name in mutations.
-	EdgeProgress = "progress"
 	// Table holds the table name of the user in the database.
 	Table = "users"
 	// SessionsTable is the table that holds the sessions relation/edge.
@@ -35,13 +33,6 @@ const (
 	SessionsInverseTable = "sessions"
 	// SessionsColumn is the table column denoting the sessions relation/edge.
 	SessionsColumn = "user_sessions"
-	// ProgressTable is the table that holds the progress relation/edge.
-	ProgressTable = "watch_progresses"
-	// ProgressInverseTable is the table name for the WatchProgress entity.
-	// It exists in this package in order to avoid circular dependency with the "watchprogress" package.
-	ProgressInverseTable = "watch_progresses"
-	// ProgressColumn is the table column denoting the progress relation/edge.
-	ProgressColumn = "user_progress"
 )
 
 // Columns holds all SQL columns for user fields.
@@ -111,31 +102,10 @@ func BySessions(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
 		sqlgraph.OrderByNeighborTerms(s, newSessionsStep(), append([]sql.OrderTerm{term}, terms...)...)
 	}
 }
-
-// ByProgressCount orders the results by progress count.
-func ByProgressCount(opts ...sql.OrderTermOption) OrderOption {
-	return func(s *sql.Selector) {
-		sqlgraph.OrderByNeighborsCount(s, newProgressStep(), opts...)
-	}
-}
-
-// ByProgress orders the results by progress terms.
-func ByProgress(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
-	return func(s *sql.Selector) {
-		sqlgraph.OrderByNeighborTerms(s, newProgressStep(), append([]sql.OrderTerm{term}, terms...)...)
-	}
-}
 func newSessionsStep() *sqlgraph.Step {
 	return sqlgraph.NewStep(
 		sqlgraph.From(Table, FieldID),
 		sqlgraph.To(SessionsInverseTable, FieldID),
 		sqlgraph.Edge(sqlgraph.O2M, false, SessionsTable, SessionsColumn),
-	)
-}
-func newProgressStep() *sqlgraph.Step {
-	return sqlgraph.NewStep(
-		sqlgraph.From(Table, FieldID),
-		sqlgraph.To(ProgressInverseTable, FieldID),
-		sqlgraph.Edge(sqlgraph.O2M, false, ProgressTable, ProgressColumn),
 	)
 }

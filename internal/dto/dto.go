@@ -47,11 +47,48 @@ type Credentials struct {
 	Password string `json:"password" minLength:"1" maxLength:"256"`
 }
 
+// SetupInput is the body of complete-setup.
+type SetupInput struct {
+	Username    string  `json:"username" minLength:"1" maxLength:"64"`
+	Password    string  `json:"password" minLength:"1" maxLength:"256"`
+	ProfileName *string `json:"profileName,omitempty" maxLength:"24" doc:"Name of the owner profile (defaults to the username)."`
+}
+
 type User struct {
 	ID          int        `json:"id"`
 	Username    string     `json:"username"`
 	CreatedAt   time.Time  `json:"createdAt"`
 	LastLoginAt *time.Time `json:"lastLoginAt,omitempty"`
+	// Profile is the active profile (omitted when none is selected).
+	Profile *Profile `json:"profile,omitempty"`
+}
+
+// Profile is a viewer profile; only watch history is per profile.
+type Profile struct {
+	ID      int    `json:"id"`
+	Name    string `json:"name"`
+	Avatar  string `json:"avatar" enum:"crimson,amber,emerald,sky,violet,rose,teal,slate"`
+	HasPin  bool   `json:"hasPin"`
+	IsOwner bool   `json:"isOwner"`
+}
+
+// ProfileCreate is the body of create-profile.
+type ProfileCreate struct {
+	Name   string  `json:"name" minLength:"1" maxLength:"24" doc:"Display name (trimmed, unique case-insensitively)."`
+	Avatar string  `json:"avatar" enum:"crimson,amber,emerald,sky,violet,rose,teal,slate"`
+	PIN    *string `json:"pin,omitempty" pattern:"^[0-9]{4}$" doc:"Optional 4-digit PIN."`
+}
+
+// ProfileUpdate is the body of update-profile.
+type ProfileUpdate struct {
+	Name   *string `json:"name,omitempty" minLength:"1" maxLength:"24"`
+	Avatar *string `json:"avatar,omitempty" enum:"crimson,amber,emerald,sky,violet,rose,teal,slate"`
+	PIN    *string `json:"pin,omitempty" pattern:"^([0-9]{4})?$" doc:"4 digits sets the PIN; an empty string removes it."`
+}
+
+// ProfileSelect is the body of select-profile.
+type ProfileSelect struct {
+	PIN string `json:"pin,omitempty" doc:"Required when the profile has a PIN."`
 }
 
 // ---- settings -----------------------------------------------------------

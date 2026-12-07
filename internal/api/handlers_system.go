@@ -9,6 +9,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/torrflix/torrflix/ent"
+	entprofile "github.com/torrflix/torrflix/ent/profile"
 	"github.com/torrflix/torrflix/internal/auth"
 	"github.com/torrflix/torrflix/internal/dto"
 )
@@ -43,32 +44,33 @@ func (s *Server) getSetup(ctx context.Context, in *Empty) (*out[SetupStatus], er
 	return &out[SetupStatus]{SetupStatus{NeedsSetup: needs, AuthDisabled: s.Auth.Disabled()}}, nil
 }
 
-func toUser(u *ent.User) User {
-	return User{ID: u.ID, Username: u.Username, CreatedAt: u.CreatedAt, LastLoginAt: u.LastLoginAt}
+func toUser(u *ent.User, p *ent.Profile) User {
+	return User{ID: u.ID, Username: u.Username, CreatedAt: u.CreatedAt, LastLoginAt: u.LastLoginAt, Profile: toProfilePtr(p)}
 }
 
-func (s *Server) postSetup(ctx context.Context, in *bodyIn[Credentials]) (*loginOut, error) {
+func (s *Server) postSetup(ctx context.Context, in *bodyIn[SetupInput]) (*loginOut, error) {
 	if len(in.Body.Password) < 8 {
 		return nil, problem(http.StatusUnprocessableEntity, "weak-password", "Password must be at least 8 characters.")
 	}
-	if _, err := s.Auth.Setup(ctx, in.Body.Username, in.Body.Password); err != nil {
+	pname := ""
+	if in.Body.ProfileName != nil {
+		pname = *in.Body.ProfileName
+	}
+	if _, err := s.Auth.Setup(ctx, in.Body.Username, in.Body.Password, pname); err != nil {
 		if errors.Is(err, auth.ErrNeedsNoSetup) {
 			return nil, problem(http.StatusConflict, "setup-complete", "Setup has already been completed.")
 		}
-		return nil, err
+		return nil, profileErr(err)
 	}
-	// Log the new admin in right away.
-	ri := info(ctx)
-	u, tok, err := s.Auth.Login(ctx, in.Body.Username, in.Body.Password, ri.IP, ri.UA)
-	if err != nil {
-		return nil, err
-	}
-	return &loginOut{SetCookie: s.Auth.NewCookie(tok, ri.Secure), Body: toUser(u)}, nil
+	// Log the new admin in right away and select the owner profile.
+	return s.loginResponse(ctx, in.Body.Username, in.Body.Password, true)
 }
 
-func (s *Server) login(ctx context.Context, in *bodyIn[Credentials]) (*loginOut, error) {
+// loginResponse logs in and sets the session cookie plus, when allowed, the profile cookie.
+// With forceOwner the owner profile is selected regardless of PIN (first-run setup).
+func (s *Server) loginResponse(ctx context.Context, username, password string, forceOwner bool) (*loginOut, error) {
 	ri := info(ctx)
-	u, tok, err := s.Auth.Login(ctx, in.Body.Username, in.Body.Password, ri.IP, ri.UA)
+	u, tok, err := s.Auth.Login(ctx, username, password, ri.IP, ri.UA)
 	switch {
 	case errors.Is(err, auth.ErrRateLimited):
 		return nil, problem(http.StatusTooManyRequests, "rate-limited", err.Error())
@@ -77,7 +79,22 @@ func (s *Server) login(ctx context.Context, in *bodyIn[Credentials]) (*loginOut,
 	case err != nil:
 		return nil, err
 	}
-	return &loginOut{SetCookie: s.Auth.NewCookie(tok, ri.Secure), Body: toUser(u)}, nil
+	res := &loginOut{SetCookie: []http.Cookie{s.Auth.NewCookie(tok, ri.Secure)}}
+	var p *ent.Profile
+	if forceOwner {
+		p, _ = s.DB.Profile.Query().Where(entprofile.IsOwner(true)).First(ctx)
+	} else {
+		p = s.Auth.AutoSelect(ctx)
+	}
+	if p != nil {
+		res.SetCookie = append(res.SetCookie, s.Auth.ProfileCookie(p.ID, s.Auth.SessionBinding(tok), ri.Secure))
+	}
+	res.Body = toUser(u, p)
+	return res, nil
+}
+
+func (s *Server) login(ctx context.Context, in *bodyIn[Credentials]) (*loginOut, error) {
+	return s.loginResponse(ctx, in.Body.Username, in.Body.Password, false)
 }
 
 type logoutIn struct {
@@ -86,7 +103,8 @@ type logoutIn struct {
 
 func (s *Server) logout(ctx context.Context, in *logoutIn) (*logoutOut, error) {
 	_ = s.Auth.Logout(ctx, in.Session)
-	return &logoutOut{SetCookie: s.Auth.NewCookie("", info(ctx).Secure)}, nil
+	secure := info(ctx).Secure
+	return &logoutOut{SetCookie: []http.Cookie{s.Auth.NewCookie("", secure), s.Auth.ProfileCookie(0, "", secure)}}, nil
 }
 
 func (s *Server) me(ctx context.Context, in *Empty) (*out[User], error) {
@@ -94,7 +112,7 @@ func (s *Server) me(ctx context.Context, in *Empty) (*out[User], error) {
 	if u == nil {
 		return nil, huma.Error401Unauthorized("not logged in")
 	}
-	return &out[User]{toUser(u)}, nil
+	return &out[User]{toUser(u, auth.ProfileFrom(ctx))}, nil
 }
 
 var _ = time.Now

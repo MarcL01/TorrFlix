@@ -11,8 +11,8 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
+	"github.com/torrflix/torrflix/ent/profile"
 	"github.com/torrflix/torrflix/ent/torrent"
-	"github.com/torrflix/torrflix/ent/user"
 	"github.com/torrflix/torrflix/ent/watchprogress"
 )
 
@@ -86,15 +86,15 @@ func (_c *WatchProgressCreate) SetNillableUpdatedAt(v *time.Time) *WatchProgress
 	return _c
 }
 
-// SetUserID sets the "user" edge to the User entity by ID.
-func (_c *WatchProgressCreate) SetUserID(id int) *WatchProgressCreate {
-	_c.mutation.SetUserID(id)
+// SetProfileID sets the "profile" edge to the Profile entity by ID.
+func (_c *WatchProgressCreate) SetProfileID(id int) *WatchProgressCreate {
+	_c.mutation.SetProfileID(id)
 	return _c
 }
 
-// SetUser sets the "user" edge to the User entity.
-func (_c *WatchProgressCreate) SetUser(v *User) *WatchProgressCreate {
-	return _c.SetUserID(v.ID)
+// SetProfile sets the "profile" edge to the Profile entity.
+func (_c *WatchProgressCreate) SetProfile(v *Profile) *WatchProgressCreate {
+	return _c.SetProfileID(v.ID)
 }
 
 // SetTorrentID sets the "torrent" edge to the Torrent entity by ID.
@@ -171,8 +171,8 @@ func (_c *WatchProgressCreate) check() error {
 	if _, ok := _c.mutation.UpdatedAt(); !ok {
 		return &ValidationError{Name: "updated_at", err: errors.New(`ent: missing required field "WatchProgress.updated_at"`)}
 	}
-	if len(_c.mutation.UserIDs()) == 0 {
-		return &ValidationError{Name: "user", err: errors.New(`ent: missing required edge "WatchProgress.user"`)}
+	if len(_c.mutation.ProfileIDs()) == 0 {
+		return &ValidationError{Name: "profile", err: errors.New(`ent: missing required edge "WatchProgress.profile"`)}
 	}
 	if len(_c.mutation.TorrentIDs()) == 0 {
 		return &ValidationError{Name: "torrent", err: errors.New(`ent: missing required edge "WatchProgress.torrent"`)}
@@ -224,21 +224,21 @@ func (_c *WatchProgressCreate) createSpec() (*WatchProgress, *sqlgraph.CreateSpe
 		_spec.SetField(watchprogress.FieldUpdatedAt, field.TypeTime, value)
 		_node.UpdatedAt = value
 	}
-	if nodes := _c.mutation.UserIDs(); len(nodes) > 0 {
+	if nodes := _c.mutation.ProfileIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: true,
-			Table:   watchprogress.UserTable,
-			Columns: []string{watchprogress.UserColumn},
+			Table:   watchprogress.ProfileTable,
+			Columns: []string{watchprogress.ProfileColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(user.FieldID, field.TypeInt),
+				IDSpec: sqlgraph.NewFieldSpec(profile.FieldID, field.TypeInt),
 			},
 		}
 		for _, k := range nodes {
 			edge.Target.Nodes = append(edge.Target.Nodes, k)
 		}
-		_node.user_progress = &nodes[0]
+		_node.profile_progress = &nodes[0]
 		_spec.Edges = append(_spec.Edges, edge)
 	}
 	if nodes := _c.mutation.TorrentIDs(); len(nodes) > 0 {

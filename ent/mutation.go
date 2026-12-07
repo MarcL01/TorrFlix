@@ -14,6 +14,7 @@ import (
 	"github.com/torrflix/torrflix/ent/indexer"
 	"github.com/torrflix/torrflix/ent/metacache"
 	"github.com/torrflix/torrflix/ent/predicate"
+	"github.com/torrflix/torrflix/ent/profile"
 	"github.com/torrflix/torrflix/ent/session"
 	"github.com/torrflix/torrflix/ent/setting"
 	"github.com/torrflix/torrflix/ent/torrent"
@@ -33,6 +34,7 @@ const (
 	// Node types.
 	TypeIndexer       = "Indexer"
 	TypeMetaCache     = "MetaCache"
+	TypeProfile       = "Profile"
 	TypeSession       = "Session"
 	TypeSetting       = "Setting"
 	TypeTorrent       = "Torrent"
@@ -1306,6 +1308,663 @@ func (m *MetaCacheMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *MetaCacheMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown MetaCache edge %s", name)
+}
+
+// ProfileMutation represents an operation that mutates the Profile nodes in the graph.
+type ProfileMutation struct {
+	config
+	op              Op
+	typ             string
+	id              *int
+	name            *string
+	avatar          *string
+	pin_hash        *string
+	is_owner        *bool
+	created_at      *time.Time
+	clearedFields   map[string]struct{}
+	progress        map[int]struct{}
+	removedprogress map[int]struct{}
+	clearedprogress bool
+	done            bool
+	oldValue        func(context.Context) (*Profile, error)
+	predicates      []predicate.Profile
+}
+
+var _ ent.Mutation = (*ProfileMutation)(nil)
+
+// profileOption allows management of the mutation configuration using functional options.
+type profileOption func(*ProfileMutation)
+
+// newProfileMutation creates new mutation for the Profile entity.
+func newProfileMutation(c config, op Op, opts ...profileOption) *ProfileMutation {
+	m := &ProfileMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeProfile,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withProfileID sets the ID field of the mutation.
+func withProfileID(id int) profileOption {
+	return func(m *ProfileMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *Profile
+		)
+		m.oldValue = func(ctx context.Context) (*Profile, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().Profile.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withProfile sets the old Profile of the mutation.
+func withProfile(node *Profile) profileOption {
+	return func(m *ProfileMutation) {
+		m.oldValue = func(context.Context) (*Profile, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m ProfileMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m ProfileMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *ProfileMutation) ID() (id int, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *ProfileMutation) IDs(ctx context.Context) ([]int, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().Profile.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetName sets the "name" field.
+func (m *ProfileMutation) SetName(s string) {
+	m.name = &s
+}
+
+// Name returns the value of the "name" field in the mutation.
+func (m *ProfileMutation) Name() (r string, exists bool) {
+	v := m.name
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldName returns the old "name" field's value of the Profile entity.
+// If the Profile object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ProfileMutation) OldName(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldName is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldName requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldName: %w", err)
+	}
+	return oldValue.Name, nil
+}
+
+// ResetName resets all changes to the "name" field.
+func (m *ProfileMutation) ResetName() {
+	m.name = nil
+}
+
+// SetAvatar sets the "avatar" field.
+func (m *ProfileMutation) SetAvatar(s string) {
+	m.avatar = &s
+}
+
+// Avatar returns the value of the "avatar" field in the mutation.
+func (m *ProfileMutation) Avatar() (r string, exists bool) {
+	v := m.avatar
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAvatar returns the old "avatar" field's value of the Profile entity.
+// If the Profile object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ProfileMutation) OldAvatar(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAvatar is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAvatar requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAvatar: %w", err)
+	}
+	return oldValue.Avatar, nil
+}
+
+// ResetAvatar resets all changes to the "avatar" field.
+func (m *ProfileMutation) ResetAvatar() {
+	m.avatar = nil
+}
+
+// SetPinHash sets the "pin_hash" field.
+func (m *ProfileMutation) SetPinHash(s string) {
+	m.pin_hash = &s
+}
+
+// PinHash returns the value of the "pin_hash" field in the mutation.
+func (m *ProfileMutation) PinHash() (r string, exists bool) {
+	v := m.pin_hash
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPinHash returns the old "pin_hash" field's value of the Profile entity.
+// If the Profile object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ProfileMutation) OldPinHash(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPinHash is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPinHash requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPinHash: %w", err)
+	}
+	return oldValue.PinHash, nil
+}
+
+// ClearPinHash clears the value of the "pin_hash" field.
+func (m *ProfileMutation) ClearPinHash() {
+	m.pin_hash = nil
+	m.clearedFields[profile.FieldPinHash] = struct{}{}
+}
+
+// PinHashCleared returns if the "pin_hash" field was cleared in this mutation.
+func (m *ProfileMutation) PinHashCleared() bool {
+	_, ok := m.clearedFields[profile.FieldPinHash]
+	return ok
+}
+
+// ResetPinHash resets all changes to the "pin_hash" field.
+func (m *ProfileMutation) ResetPinHash() {
+	m.pin_hash = nil
+	delete(m.clearedFields, profile.FieldPinHash)
+}
+
+// SetIsOwner sets the "is_owner" field.
+func (m *ProfileMutation) SetIsOwner(b bool) {
+	m.is_owner = &b
+}
+
+// IsOwner returns the value of the "is_owner" field in the mutation.
+func (m *ProfileMutation) IsOwner() (r bool, exists bool) {
+	v := m.is_owner
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldIsOwner returns the old "is_owner" field's value of the Profile entity.
+// If the Profile object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ProfileMutation) OldIsOwner(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldIsOwner is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldIsOwner requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldIsOwner: %w", err)
+	}
+	return oldValue.IsOwner, nil
+}
+
+// ResetIsOwner resets all changes to the "is_owner" field.
+func (m *ProfileMutation) ResetIsOwner() {
+	m.is_owner = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *ProfileMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *ProfileMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the Profile entity.
+// If the Profile object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ProfileMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *ProfileMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// AddProgresIDs adds the "progress" edge to the WatchProgress entity by ids.
+func (m *ProfileMutation) AddProgresIDs(ids ...int) {
+	if m.progress == nil {
+		m.progress = make(map[int]struct{})
+	}
+	for i := range ids {
+		m.progress[ids[i]] = struct{}{}
+	}
+}
+
+// ClearProgress clears the "progress" edge to the WatchProgress entity.
+func (m *ProfileMutation) ClearProgress() {
+	m.clearedprogress = true
+}
+
+// ProgressCleared reports if the "progress" edge to the WatchProgress entity was cleared.
+func (m *ProfileMutation) ProgressCleared() bool {
+	return m.clearedprogress
+}
+
+// RemoveProgresIDs removes the "progress" edge to the WatchProgress entity by IDs.
+func (m *ProfileMutation) RemoveProgresIDs(ids ...int) {
+	if m.removedprogress == nil {
+		m.removedprogress = make(map[int]struct{})
+	}
+	for i := range ids {
+		delete(m.progress, ids[i])
+		m.removedprogress[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedProgress returns the removed IDs of the "progress" edge to the WatchProgress entity.
+func (m *ProfileMutation) RemovedProgressIDs() (ids []int) {
+	for id := range m.removedprogress {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ProgressIDs returns the "progress" edge IDs in the mutation.
+func (m *ProfileMutation) ProgressIDs() (ids []int) {
+	for id := range m.progress {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetProgress resets all changes to the "progress" edge.
+func (m *ProfileMutation) ResetProgress() {
+	m.progress = nil
+	m.clearedprogress = false
+	m.removedprogress = nil
+}
+
+// Where appends a list predicates to the ProfileMutation builder.
+func (m *ProfileMutation) Where(ps ...predicate.Profile) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the ProfileMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *ProfileMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.Profile, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *ProfileMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *ProfileMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (Profile).
+func (m *ProfileMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *ProfileMutation) Fields() []string {
+	fields := make([]string, 0, 5)
+	if m.name != nil {
+		fields = append(fields, profile.FieldName)
+	}
+	if m.avatar != nil {
+		fields = append(fields, profile.FieldAvatar)
+	}
+	if m.pin_hash != nil {
+		fields = append(fields, profile.FieldPinHash)
+	}
+	if m.is_owner != nil {
+		fields = append(fields, profile.FieldIsOwner)
+	}
+	if m.created_at != nil {
+		fields = append(fields, profile.FieldCreatedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *ProfileMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case profile.FieldName:
+		return m.Name()
+	case profile.FieldAvatar:
+		return m.Avatar()
+	case profile.FieldPinHash:
+		return m.PinHash()
+	case profile.FieldIsOwner:
+		return m.IsOwner()
+	case profile.FieldCreatedAt:
+		return m.CreatedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *ProfileMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case profile.FieldName:
+		return m.OldName(ctx)
+	case profile.FieldAvatar:
+		return m.OldAvatar(ctx)
+	case profile.FieldPinHash:
+		return m.OldPinHash(ctx)
+	case profile.FieldIsOwner:
+		return m.OldIsOwner(ctx)
+	case profile.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown Profile field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *ProfileMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case profile.FieldName:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetName(v)
+		return nil
+	case profile.FieldAvatar:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAvatar(v)
+		return nil
+	case profile.FieldPinHash:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPinHash(v)
+		return nil
+	case profile.FieldIsOwner:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetIsOwner(v)
+		return nil
+	case profile.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown Profile field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *ProfileMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *ProfileMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *ProfileMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown Profile numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *ProfileMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(profile.FieldPinHash) {
+		fields = append(fields, profile.FieldPinHash)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *ProfileMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *ProfileMutation) ClearField(name string) error {
+	switch name {
+	case profile.FieldPinHash:
+		m.ClearPinHash()
+		return nil
+	}
+	return fmt.Errorf("unknown Profile nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *ProfileMutation) ResetField(name string) error {
+	switch name {
+	case profile.FieldName:
+		m.ResetName()
+		return nil
+	case profile.FieldAvatar:
+		m.ResetAvatar()
+		return nil
+	case profile.FieldPinHash:
+		m.ResetPinHash()
+		return nil
+	case profile.FieldIsOwner:
+		m.ResetIsOwner()
+		return nil
+	case profile.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown Profile field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *ProfileMutation) AddedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.progress != nil {
+		edges = append(edges, profile.EdgeProgress)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *ProfileMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case profile.EdgeProgress:
+		ids := make([]ent.Value, 0, len(m.progress))
+		for id := range m.progress {
+			ids = append(ids, id)
+		}
+		return ids
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *ProfileMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.removedprogress != nil {
+		edges = append(edges, profile.EdgeProgress)
+	}
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *ProfileMutation) RemovedIDs(name string) []ent.Value {
+	switch name {
+	case profile.EdgeProgress:
+		ids := make([]ent.Value, 0, len(m.removedprogress))
+		for id := range m.removedprogress {
+			ids = append(ids, id)
+		}
+		return ids
+	}
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *ProfileMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.clearedprogress {
+		edges = append(edges, profile.EdgeProgress)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *ProfileMutation) EdgeCleared(name string) bool {
+	switch name {
+	case profile.EdgeProgress:
+		return m.clearedprogress
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *ProfileMutation) ClearEdge(name string) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown Profile unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *ProfileMutation) ResetEdge(name string) error {
+	switch name {
+	case profile.EdgeProgress:
+		m.ResetProgress()
+		return nil
+	}
+	return fmt.Errorf("unknown Profile edge %s", name)
 }
 
 // SessionMutation represents an operation that mutates the Session nodes in the graph.
@@ -5113,9 +5772,6 @@ type UserMutation struct {
 	sessions        map[int]struct{}
 	removedsessions map[int]struct{}
 	clearedsessions bool
-	progress        map[int]struct{}
-	removedprogress map[int]struct{}
-	clearedprogress bool
 	done            bool
 	oldValue        func(context.Context) (*User, error)
 	predicates      []predicate.User
@@ -5430,60 +6086,6 @@ func (m *UserMutation) ResetSessions() {
 	m.removedsessions = nil
 }
 
-// AddProgresIDs adds the "progress" edge to the WatchProgress entity by ids.
-func (m *UserMutation) AddProgresIDs(ids ...int) {
-	if m.progress == nil {
-		m.progress = make(map[int]struct{})
-	}
-	for i := range ids {
-		m.progress[ids[i]] = struct{}{}
-	}
-}
-
-// ClearProgress clears the "progress" edge to the WatchProgress entity.
-func (m *UserMutation) ClearProgress() {
-	m.clearedprogress = true
-}
-
-// ProgressCleared reports if the "progress" edge to the WatchProgress entity was cleared.
-func (m *UserMutation) ProgressCleared() bool {
-	return m.clearedprogress
-}
-
-// RemoveProgresIDs removes the "progress" edge to the WatchProgress entity by IDs.
-func (m *UserMutation) RemoveProgresIDs(ids ...int) {
-	if m.removedprogress == nil {
-		m.removedprogress = make(map[int]struct{})
-	}
-	for i := range ids {
-		delete(m.progress, ids[i])
-		m.removedprogress[ids[i]] = struct{}{}
-	}
-}
-
-// RemovedProgress returns the removed IDs of the "progress" edge to the WatchProgress entity.
-func (m *UserMutation) RemovedProgressIDs() (ids []int) {
-	for id := range m.removedprogress {
-		ids = append(ids, id)
-	}
-	return
-}
-
-// ProgressIDs returns the "progress" edge IDs in the mutation.
-func (m *UserMutation) ProgressIDs() (ids []int) {
-	for id := range m.progress {
-		ids = append(ids, id)
-	}
-	return
-}
-
-// ResetProgress resets all changes to the "progress" edge.
-func (m *UserMutation) ResetProgress() {
-	m.progress = nil
-	m.clearedprogress = false
-	m.removedprogress = nil
-}
-
 // Where appends a list predicates to the UserMutation builder.
 func (m *UserMutation) Where(ps ...predicate.User) {
 	m.predicates = append(m.predicates, ps...)
@@ -5677,12 +6279,9 @@ func (m *UserMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *UserMutation) AddedEdges() []string {
-	edges := make([]string, 0, 2)
+	edges := make([]string, 0, 1)
 	if m.sessions != nil {
 		edges = append(edges, user.EdgeSessions)
-	}
-	if m.progress != nil {
-		edges = append(edges, user.EdgeProgress)
 	}
 	return edges
 }
@@ -5697,24 +6296,15 @@ func (m *UserMutation) AddedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
-	case user.EdgeProgress:
-		ids := make([]ent.Value, 0, len(m.progress))
-		for id := range m.progress {
-			ids = append(ids, id)
-		}
-		return ids
 	}
 	return nil
 }
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *UserMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 2)
+	edges := make([]string, 0, 1)
 	if m.removedsessions != nil {
 		edges = append(edges, user.EdgeSessions)
-	}
-	if m.removedprogress != nil {
-		edges = append(edges, user.EdgeProgress)
 	}
 	return edges
 }
@@ -5729,24 +6319,15 @@ func (m *UserMutation) RemovedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
-	case user.EdgeProgress:
-		ids := make([]ent.Value, 0, len(m.removedprogress))
-		for id := range m.removedprogress {
-			ids = append(ids, id)
-		}
-		return ids
 	}
 	return nil
 }
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *UserMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 2)
+	edges := make([]string, 0, 1)
 	if m.clearedsessions {
 		edges = append(edges, user.EdgeSessions)
-	}
-	if m.clearedprogress {
-		edges = append(edges, user.EdgeProgress)
 	}
 	return edges
 }
@@ -5757,8 +6338,6 @@ func (m *UserMutation) EdgeCleared(name string) bool {
 	switch name {
 	case user.EdgeSessions:
 		return m.clearedsessions
-	case user.EdgeProgress:
-		return m.clearedprogress
 	}
 	return false
 }
@@ -5777,9 +6356,6 @@ func (m *UserMutation) ResetEdge(name string) error {
 	switch name {
 	case user.EdgeSessions:
 		m.ResetSessions()
-		return nil
-	case user.EdgeProgress:
-		m.ResetProgress()
 		return nil
 	}
 	return fmt.Errorf("unknown User edge %s", name)
@@ -5800,8 +6376,8 @@ type WatchProgressMutation struct {
 	addduration_sec *float64
 	updated_at      *time.Time
 	clearedFields   map[string]struct{}
-	user            *int
-	cleareduser     bool
+	profile         *int
+	clearedprofile  bool
 	torrent         *int
 	clearedtorrent  bool
 	done            bool
@@ -6160,43 +6736,43 @@ func (m *WatchProgressMutation) ResetUpdatedAt() {
 	m.updated_at = nil
 }
 
-// SetUserID sets the "user" edge to the User entity by id.
-func (m *WatchProgressMutation) SetUserID(id int) {
-	m.user = &id
+// SetProfileID sets the "profile" edge to the Profile entity by id.
+func (m *WatchProgressMutation) SetProfileID(id int) {
+	m.profile = &id
 }
 
-// ClearUser clears the "user" edge to the User entity.
-func (m *WatchProgressMutation) ClearUser() {
-	m.cleareduser = true
+// ClearProfile clears the "profile" edge to the Profile entity.
+func (m *WatchProgressMutation) ClearProfile() {
+	m.clearedprofile = true
 }
 
-// UserCleared reports if the "user" edge to the User entity was cleared.
-func (m *WatchProgressMutation) UserCleared() bool {
-	return m.cleareduser
+// ProfileCleared reports if the "profile" edge to the Profile entity was cleared.
+func (m *WatchProgressMutation) ProfileCleared() bool {
+	return m.clearedprofile
 }
 
-// UserID returns the "user" edge ID in the mutation.
-func (m *WatchProgressMutation) UserID() (id int, exists bool) {
-	if m.user != nil {
-		return *m.user, true
+// ProfileID returns the "profile" edge ID in the mutation.
+func (m *WatchProgressMutation) ProfileID() (id int, exists bool) {
+	if m.profile != nil {
+		return *m.profile, true
 	}
 	return
 }
 
-// UserIDs returns the "user" edge IDs in the mutation.
+// ProfileIDs returns the "profile" edge IDs in the mutation.
 // Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
-// UserID instead. It exists only for internal usage by the builders.
-func (m *WatchProgressMutation) UserIDs() (ids []int) {
-	if id := m.user; id != nil {
+// ProfileID instead. It exists only for internal usage by the builders.
+func (m *WatchProgressMutation) ProfileIDs() (ids []int) {
+	if id := m.profile; id != nil {
 		ids = append(ids, *id)
 	}
 	return
 }
 
-// ResetUser resets all changes to the "user" edge.
-func (m *WatchProgressMutation) ResetUser() {
-	m.user = nil
-	m.cleareduser = false
+// ResetProfile resets all changes to the "profile" edge.
+func (m *WatchProgressMutation) ResetProfile() {
+	m.profile = nil
+	m.clearedprofile = false
 }
 
 // SetTorrentID sets the "torrent" edge to the Torrent entity by id.
@@ -6488,8 +7064,8 @@ func (m *WatchProgressMutation) ResetField(name string) error {
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *WatchProgressMutation) AddedEdges() []string {
 	edges := make([]string, 0, 2)
-	if m.user != nil {
-		edges = append(edges, watchprogress.EdgeUser)
+	if m.profile != nil {
+		edges = append(edges, watchprogress.EdgeProfile)
 	}
 	if m.torrent != nil {
 		edges = append(edges, watchprogress.EdgeTorrent)
@@ -6501,8 +7077,8 @@ func (m *WatchProgressMutation) AddedEdges() []string {
 // name in this mutation.
 func (m *WatchProgressMutation) AddedIDs(name string) []ent.Value {
 	switch name {
-	case watchprogress.EdgeUser:
-		if id := m.user; id != nil {
+	case watchprogress.EdgeProfile:
+		if id := m.profile; id != nil {
 			return []ent.Value{*id}
 		}
 	case watchprogress.EdgeTorrent:
@@ -6528,8 +7104,8 @@ func (m *WatchProgressMutation) RemovedIDs(name string) []ent.Value {
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *WatchProgressMutation) ClearedEdges() []string {
 	edges := make([]string, 0, 2)
-	if m.cleareduser {
-		edges = append(edges, watchprogress.EdgeUser)
+	if m.clearedprofile {
+		edges = append(edges, watchprogress.EdgeProfile)
 	}
 	if m.clearedtorrent {
 		edges = append(edges, watchprogress.EdgeTorrent)
@@ -6541,8 +7117,8 @@ func (m *WatchProgressMutation) ClearedEdges() []string {
 // was cleared in this mutation.
 func (m *WatchProgressMutation) EdgeCleared(name string) bool {
 	switch name {
-	case watchprogress.EdgeUser:
-		return m.cleareduser
+	case watchprogress.EdgeProfile:
+		return m.clearedprofile
 	case watchprogress.EdgeTorrent:
 		return m.clearedtorrent
 	}
@@ -6553,8 +7129,8 @@ func (m *WatchProgressMutation) EdgeCleared(name string) bool {
 // if that edge is not defined in the schema.
 func (m *WatchProgressMutation) ClearEdge(name string) error {
 	switch name {
-	case watchprogress.EdgeUser:
-		m.ClearUser()
+	case watchprogress.EdgeProfile:
+		m.ClearProfile()
 		return nil
 	case watchprogress.EdgeTorrent:
 		m.ClearTorrent()
@@ -6567,8 +7143,8 @@ func (m *WatchProgressMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *WatchProgressMutation) ResetEdge(name string) error {
 	switch name {
-	case watchprogress.EdgeUser:
-		m.ResetUser()
+	case watchprogress.EdgeProfile:
+		m.ResetProfile()
 		return nil
 	case watchprogress.EdgeTorrent:
 		m.ResetTorrent()

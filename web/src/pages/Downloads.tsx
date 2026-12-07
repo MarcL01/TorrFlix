@@ -19,6 +19,7 @@ import { EmptyState, ErrorState } from '@/components/States'
 import {
   isActive,
   useDeleteTorrent,
+  useIsOwner,
   usePauseTorrent,
   usePromoteTorrent,
   useResumeTorrent,
@@ -160,6 +161,7 @@ function TorrentRow({ t, highlight }: { t: Torrent; highlight: boolean }) {
   const promote = usePromoteTorrent()
   const [files, setFiles] = useState(false)
   const [del, setDel] = useState(false)
+  const canRemove = useIsOwner() // only the owner profile can delete from the shared library
   const st = STATUS[t.status]
   const video = t.files.find((f) => f.isVideo)
   const moving = isActive(t.status)
@@ -247,12 +249,14 @@ function TorrentRow({ t, highlight }: { t: Torrent; highlight: boolean }) {
         <Button isIconOnly size="sm" variant="secondary" aria-label="Files" onPress={() => setFiles(true)}>
           <FolderOpen className="size-4" />
         </Button>
-        <Button isIconOnly size="sm" variant="danger-soft" aria-label="Remove" onPress={() => setDel(true)}>
-          <Trash2 className="size-4" />
-        </Button>
+        {canRemove && (
+          <Button isIconOnly size="sm" variant="danger-soft" aria-label="Remove" onPress={() => setDel(true)}>
+            <Trash2 className="size-4" />
+          </Button>
+        )}
       </div>
       {files && <FilesDrawer t={t} isOpen onOpenChange={setFiles} />}
-      <DeleteModal t={t} isOpen={del} onOpenChange={setDel} />
+      {canRemove && <DeleteModal t={t} isOpen={del} onOpenChange={setDel} />}
     </li>
   )
 }

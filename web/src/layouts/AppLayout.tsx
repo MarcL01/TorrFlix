@@ -1,10 +1,11 @@
-import { Button, Dropdown, Label, SearchField, Tooltip } from '@heroui/react'
-import { Download, Film, Home, LogOut, Search, Settings, ShieldAlert, Tv, Unplug } from 'lucide-react'
+import { Button, Dropdown, Label, SearchField, Tooltip, toast } from '@heroui/react'
+import { Download, Film, Home, LogOut, Pencil, Search, Settings, ShieldAlert, Tv, Unplug, Users } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { Logo, Monogram } from '@/components/Brand'
+import { ProfileAvatar } from '@/components/Profile'
 import { ProgressRing } from '@/components/DownloadButton'
-import { isActive, useLogout, useMe, useProwlarr, useSyncReleaseStates, useSystem, useTorrents } from '@/data/hooks'
+import { isActive, useLogout, useMe, useProfiles, useProwlarr, useSelectProfile, useSyncReleaseStates, useSystem, useTorrents } from '@/data/hooks'
 import { useLiveEvents } from '@/data/live'
 import { cn } from '@/lib/format'
 
@@ -110,26 +111,75 @@ function DownloadsIndicator() {
 function UserMenu() {
   const { data: me } = useMe()
   const { data: sys } = useSystem()
+  const { data: profiles } = useProfiles()
   const logout = useLogout()
+  const select = useSelectProfile()
   const navigate = useNavigate()
+  const loc = useLocation()
+  const current = me?.profile
+  const others = (profiles ?? []).filter((p) => p.id !== current?.id)
+
+  const switchTo = (id: number) => {
+    const p = others.find((x) => x.id === id)
+    if (!p) return
+    // Locked profiles go through the picker's PIN prompt.
+    if (p.hasPin) return navigate('/profiles', { state: { pick: p.id, from: loc.pathname + loc.search } })
+    select.mutate(
+      { id: p.id },
+      {
+        onSuccess: () => {
+          toast(`Watching as ${p.name}`, { timeout: 2500 })
+          navigate('/')
+        },
+        onError: (e) => toast('Couldn’t switch profile', { description: e.message, variant: 'danger' }),
+      },
+    )
+  }
+
   return (
     <Dropdown>
-      <Button isIconOnly variant="ghost" aria-label="Account menu" className="shrink-0 rounded-md p-0">
-        <Monogram className="size-8 text-sm" />
+      <Button isIconOnly variant="ghost" aria-label={current ? `Profile menu (${current.name})` : 'Account menu'} className="shrink-0 rounded-md p-0">
+        {current ? <ProfileAvatar name={current.name} avatar={current.avatar} className="size-8" /> : <Monogram className="size-8 text-sm" />}
       </Button>
-      <Dropdown.Popover placement="bottom end" className="min-w-52">
+      <Dropdown.Popover placement="bottom end" className="min-w-56">
         <Dropdown.Menu
           onAction={(k) => {
-            if (k === 'settings') navigate('/settings')
-            if (k === 'logout') logout.mutate()
+            const key = String(k)
+            if (key.startsWith('p:')) return switchTo(Number(key.slice(2)))
+            if (key === 'profiles') navigate('/profiles', { state: { from: loc.pathname + loc.search } })
+            if (key === 'manage') navigate('/settings?tab=profiles')
+            if (key === 'settings') navigate('/settings')
+            if (key === 'logout') logout.mutate()
           }}
         >
-          <Dropdown.Item id="who" textValue="Account" isDisabled className="opacity-100">
-            <div className="flex flex-col">
-              <span className="text-xs text-muted">Signed in as</span>
-              <span className="font-semibold">{sys?.authDisabled ? 'Proxy user' : (me?.username ?? '…')}</span>
+          <Dropdown.Item id="who" textValue="Current profile" isDisabled className="opacity-100">
+            <div className="flex items-center gap-3">
+              {current && <ProfileAvatar name={current.name} avatar={current.avatar} className="size-9" />}
+              <div className="flex min-w-0 flex-col">
+                <span className="truncate font-semibold">{current?.name ?? '…'}</span>
+                <span className="truncate text-xs text-muted">
+                  {current?.isOwner ? 'Owner · ' : ''}
+                  {sys?.authDisabled ? 'Proxy sign-in' : (me?.username ?? '')}
+                </span>
+              </div>
             </div>
           </Dropdown.Item>
+          {others.map((p) => (
+            <Dropdown.Item key={p.id} id={`p:${p.id}`} textValue={`Switch to ${p.name}`}>
+              <ProfileAvatar name={p.name} avatar={p.avatar} locked={p.hasPin} className="size-7" />
+              <Label className="truncate">{p.name}</Label>
+            </Dropdown.Item>
+          ))}
+          <Dropdown.Item id="profiles" textValue="Switch profile">
+            <Users className="size-4" />
+            <Label>{others.length ? 'All profiles' : 'Switch profile'}</Label>
+          </Dropdown.Item>
+          {current?.isOwner ? (
+            <Dropdown.Item id="manage" textValue="Manage profiles">
+              <Pencil className="size-4" />
+              <Label>Manage profiles</Label>
+            </Dropdown.Item>
+          ) : null}
           <Dropdown.Item id="settings" textValue="Settings">
             <Settings className="size-4" />
             <Label>Settings</Label>
@@ -149,6 +199,7 @@ function UserMenu() {
 function StatusBanners() {
   const { data: sys } = useSystem()
   const { data: pr } = useProwlarr()
+  const isOwner = useMe().data?.profile?.isOwner ?? false
   const loc = useLocation()
   const iface = sys?.torrentInterface
   return (
@@ -163,9 +214,13 @@ function StatusBanners() {
         <div role="status" className="flex items-center justify-center gap-2 bg-surface-secondary px-4 py-2 text-center text-sm text-foreground/90">
           <Unplug className="size-4 shrink-0 text-accent" />
           Search is disabled until Prowlarr is connected.
-          <Link to="/settings" className="font-semibold text-accent underline-offset-4 hover:underline">
-            Connect Prowlarr →
-          </Link>
+          {isOwner ? (
+            <Link to="/settings" className="font-semibold text-accent underline-offset-4 hover:underline">
+              Connect Prowlarr →
+            </Link>
+          ) : (
+            <span className="text-foreground/60">Ask the owner to connect it.</span>
+          )}
         </div>
       )}
     </div>

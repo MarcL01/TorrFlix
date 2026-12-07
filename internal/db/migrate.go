@@ -22,7 +22,10 @@ const revisionsTable = "atlas_schema_revisions"
 
 // Migrate applies pending embedded migrations. Before applying anything to an
 // existing database it copies the DB file to torrflix.db.bak-<version>.
-func (d *DB) Migrate(ctx context.Context, version string) error {
+func (d *DB) Migrate(ctx context.Context, version string) error { return d.migrateN(ctx, version, 0) }
+
+// migrateN applies at most n pending migrations (0 = all).
+func (d *DB) migrateN(ctx context.Context, version string, n int) error {
 	dir := &migrate.MemDir{}
 	entries, err := migrations.FS.ReadDir(".")
 	if err != nil {
@@ -65,7 +68,7 @@ func (d *DB) Migrate(ctx context.Context, version string) error {
 		}
 	}
 	slog.Info("applying database migrations", "pending", len(pending))
-	if err := ex.ExecuteN(ctx, 0); err != nil && !errors.Is(err, migrate.ErrNoPendingFiles) {
+	if err := ex.ExecuteN(ctx, n); err != nil && !errors.Is(err, migrate.ErrNoPendingFiles) {
 		return fmt.Errorf("apply migrations: %w", err)
 	}
 	return nil

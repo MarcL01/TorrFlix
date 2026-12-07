@@ -9,8 +9,8 @@ import (
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
+	"github.com/torrflix/torrflix/ent/profile"
 	"github.com/torrflix/torrflix/ent/torrent"
-	"github.com/torrflix/torrflix/ent/user"
 	"github.com/torrflix/torrflix/ent/watchprogress"
 )
 
@@ -32,15 +32,15 @@ type WatchProgress struct {
 	// Edges holds the relations/edges for other nodes in the graph.
 	// The values are being populated by the WatchProgressQuery when eager-loading is set.
 	Edges            WatchProgressEdges `json:"edges"`
+	profile_progress *int
 	torrent_progress *int
-	user_progress    *int
 	selectValues     sql.SelectValues
 }
 
 // WatchProgressEdges holds the relations/edges for other nodes in the graph.
 type WatchProgressEdges struct {
-	// User holds the value of the user edge.
-	User *User `json:"user,omitempty"`
+	// Profile holds the value of the profile edge.
+	Profile *Profile `json:"profile,omitempty"`
 	// Torrent holds the value of the torrent edge.
 	Torrent *Torrent `json:"torrent,omitempty"`
 	// loadedTypes holds the information for reporting if a
@@ -48,15 +48,15 @@ type WatchProgressEdges struct {
 	loadedTypes [2]bool
 }
 
-// UserOrErr returns the User value or an error if the edge
+// ProfileOrErr returns the Profile value or an error if the edge
 // was not loaded in eager-loading, or loaded but was not found.
-func (e WatchProgressEdges) UserOrErr() (*User, error) {
-	if e.User != nil {
-		return e.User, nil
+func (e WatchProgressEdges) ProfileOrErr() (*Profile, error) {
+	if e.Profile != nil {
+		return e.Profile, nil
 	} else if e.loadedTypes[0] {
-		return nil, &NotFoundError{label: user.Label}
+		return nil, &NotFoundError{label: profile.Label}
 	}
-	return nil, &NotLoadedError{edge: "user"}
+	return nil, &NotLoadedError{edge: "profile"}
 }
 
 // TorrentOrErr returns the Torrent value or an error if the edge
@@ -83,9 +83,9 @@ func (*WatchProgress) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullString)
 		case watchprogress.FieldUpdatedAt:
 			values[i] = new(sql.NullTime)
-		case watchprogress.ForeignKeys[0]: // torrent_progress
+		case watchprogress.ForeignKeys[0]: // profile_progress
 			values[i] = new(sql.NullInt64)
-		case watchprogress.ForeignKeys[1]: // user_progress
+		case watchprogress.ForeignKeys[1]: // torrent_progress
 			values[i] = new(sql.NullInt64)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -141,17 +141,17 @@ func (_m *WatchProgress) assignValues(columns []string, values []any) error {
 			}
 		case watchprogress.ForeignKeys[0]:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for edge-field profile_progress", value)
+			} else if value.Valid {
+				_m.profile_progress = new(int)
+				*_m.profile_progress = int(value.Int64)
+			}
+		case watchprogress.ForeignKeys[1]:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
 				return fmt.Errorf("unexpected type %T for edge-field torrent_progress", value)
 			} else if value.Valid {
 				_m.torrent_progress = new(int)
 				*_m.torrent_progress = int(value.Int64)
-			}
-		case watchprogress.ForeignKeys[1]:
-			if value, ok := values[i].(*sql.NullInt64); !ok {
-				return fmt.Errorf("unexpected type %T for edge-field user_progress", value)
-			} else if value.Valid {
-				_m.user_progress = new(int)
-				*_m.user_progress = int(value.Int64)
 			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
@@ -166,9 +166,9 @@ func (_m *WatchProgress) Value(name string) (ent.Value, error) {
 	return _m.selectValues.Get(name)
 }
 
-// QueryUser queries the "user" edge of the WatchProgress entity.
-func (_m *WatchProgress) QueryUser() *UserQuery {
-	return NewWatchProgressClient(_m.config).QueryUser(_m)
+// QueryProfile queries the "profile" edge of the WatchProgress entity.
+func (_m *WatchProgress) QueryProfile() *ProfileQuery {
+	return NewWatchProgressClient(_m.config).QueryProfile(_m)
 }
 
 // QueryTorrent queries the "torrent" edge of the WatchProgress entity.

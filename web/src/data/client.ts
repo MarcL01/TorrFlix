@@ -44,6 +44,8 @@ export async function api<T>(method: Method, path: string, body?: unknown): Prom
   if (!res.ok) {
     const p = (data && typeof data === 'object' ? data : {}) as Partial<ApiProblem>
     if (res.status === 401) window.dispatchEvent(new CustomEvent('torrflix:unauthorized'))
+    // The selected profile was deleted or its cookie expired: back to "Who's watching?".
+    if (res.status === 409 && p.type === 'profile-required') window.dispatchEvent(new CustomEvent('torrflix:profile-required'))
     throw new ApiError({ status: res.status, type: p.type, title: p.title, detail: p.detail })
   }
   return data as T

@@ -8,6 +8,7 @@ import type {
   MetaDetail,
   MetaItem,
   MetaType,
+  Profile,
   Release,
   SearchResult,
   Torrent,
@@ -163,9 +164,32 @@ setInterval(() => {
   }
 }, 1500)
 
-const progress = new Map<string, number>([['1:0', 0.63], ['2:0', 0.21], ['3:0', 0.08]])
+/* ── Profiles: only watch history is per profile ── */
+const profiles: (Profile & { pin?: string })[] = [
+  { id: 1, name: 'Alex', avatar: 'crimson', hasPin: false, isOwner: true },
+  { id: 2, name: 'Sam', avatar: 'sky', hasPin: false, isOwner: false },
+  { id: 3, name: 'Jordan', avatar: 'emerald', hasPin: true, isOwner: false, pin: '1234' },
+  { id: 4, name: 'Kids', avatar: 'amber', hasPin: false, isOwner: false },
+]
+const publicProfile = ({ pin: _pin, ...p }: (typeof profiles)[number]): Profile => p
+let activeProfile: number | null = Number(sessionStorage.getItem('mock-profile') ?? 1) || null
+const profileProgress = new Map<number, Map<string, number>>([
+  [1, new Map([['1:0', 0.63], ['2:0', 0.21], ['3:0', 0.08]])],
+  [2, new Map([['2:0', 0.55]])],
+])
+const progressOf = () => {
+  if (activeProfile == null) return new Map<string, number>()
+  if (!profileProgress.has(activeProfile)) profileProgress.set(activeProfile, new Map())
+  return profileProgress.get(activeProfile)!
+}
+const me = () => ({ id: 1, username: 'admin', profile: profiles.find((p) => p.id === activeProfile) ? publicProfile(profiles.find((p) => p.id === activeProfile)!) : null })
+const ownerOnly = () => {
+  if (!profiles.find((p) => p.id === activeProfile)?.isOwner)
+    throw new ApiError({ status: 403, type: 'owner-only', title: 'Forbidden', detail: 'Only the owner profile can do this' })
+}
 
 function home(): HomeCatalog {
+  const progress = progressOf()
   const cont = torrents
     .filter((t) => progress.has(`${t.id}:0`))
     .map((t) => ({ ...byId.get(t.imdbId!)!, progress: progress.get(`${t.id}:0`), torrentId: t.id, fileIndex: 0 }))
@@ -242,7 +266,45 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
   await wait(p.startsWith('/api/search') || p.endsWith('/releases') ? 700 : 160)
   const res = ((): unknown => {
     if (p === '/api/setup' && method === 'GET') return { needsSetup: false, authDisabled: false }
-    if (p === '/api/auth/me' || p === '/api/auth/login' || p === '/api/setup') return { id: 1, username: 'admin' }
+    if (p === '/api/auth/me' || p === '/api/auth/login' || p === '/api/setup') return me()
+    if (p === '/api/profiles' && method === 'GET') return profiles.map(publicProfile)
+    if (p === '/api/profiles' && method === 'POST') {
+      ownerOnly()
+      if (profiles.some((x) => x.name.toLowerCase() === String(b.name).toLowerCase()))
+        throw new ApiError({ status: 409, type: 'profile-name-taken', title: 'Conflict' })
+      const np = { id: Math.max(...profiles.map((x) => x.id)) + 1, name: String(b.name), avatar: b.avatar as Profile['avatar'], hasPin: !!b.pin, isOwner: false, pin: b.pin as string | undefined }
+      profiles.push(np)
+      return publicProfile(np)
+    }
+    const pm = p.match(/^\/api\/profiles\/(\d+)(\/select)?$/)
+    if (pm) {
+      const prof = profiles.find((x) => x.id === Number(pm![1]))
+      if (!prof) throw new ApiError({ status: 404, title: 'Not found' })
+      if (pm[2]) {
+        if (prof.pin && !b.pin) throw new ApiError({ status: 403, type: 'pin-required', title: 'Forbidden' })
+        if (prof.pin && b.pin !== prof.pin) throw new ApiError({ status: 403, type: 'invalid-pin', title: 'Forbidden', detail: 'Wrong PIN' })
+        activeProfile = prof.id
+        sessionStorage.setItem('mock-profile', String(prof.id))
+        return publicProfile(prof)
+      }
+      if (method === 'PUT') {
+        if (prof.id !== activeProfile) ownerOnly()
+        if (typeof b.name === 'string') prof.name = b.name
+        if (typeof b.avatar === 'string') prof.avatar = b.avatar as Profile['avatar']
+        if (typeof b.pin === 'string') {
+          prof.pin = b.pin || undefined
+          prof.hasPin = !!b.pin
+        }
+        return publicProfile(prof)
+      }
+      if (method === 'DELETE') {
+        ownerOnly()
+        if (prof.isOwner) throw new ApiError({ status: 409, type: 'owner-profile', title: 'Conflict' })
+        profiles.splice(profiles.indexOf(prof), 1)
+        profileProgress.delete(prof.id)
+        return undefined
+      }
+    }
     if (p === '/api/auth/logout') return undefined
     if (p === '/api/system')
       return {
@@ -295,7 +357,7 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
           streamUrl: 'https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_1MB.mp4',
           castUrl: 'https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_1MB.mp4',
           m3uUrl: '/m3u/demo.m3u', mime: 'video/mp4', browserPlayable: true, subtitles: [],
-          resumeAt: progress.has(`${t.id}:0`) ? 3 : undefined,
+          resumeAt: progressOf().has(`${t.id}:0`) ? 3 : undefined,
           title: it?.name ?? t.name, poster: it?.poster, background: it?.background,
         }
       }
@@ -305,7 +367,11 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       }
       return t
     }
-    if (p === '/api/progress') return undefined
+    if (p === '/api/progress') {
+      if (activeProfile == null) throw new ApiError({ status: 409, type: 'profile-required', title: 'Conflict' })
+      if (b.torrentId != null && b.durationSec) progressOf().set(`${b.torrentId}:${b.fileIndex}`, Number(b.positionSec) / Number(b.durationSec))
+      return undefined
+    }
     if (p === '/api/settings/prowlarr' && method === 'GET') return prowlarr
     if (p === '/api/settings/prowlarr/test')
       return String(b.url).includes('bad')

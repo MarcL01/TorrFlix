@@ -24,9 +24,30 @@ export type TorrentStatus =
   | 'error'
   | 'removed'
 
+export const AVATARS = ['crimson', 'amber', 'emerald', 'sky', 'violet', 'rose', 'teal', 'slate'] as const
+export type AvatarKey = (typeof AVATARS)[number]
+
+/** A "Who's watching?" profile. Only watch history is per profile; downloads are shared. */
+export interface Profile {
+  id: number
+  name: string
+  avatar: AvatarKey
+  hasPin: boolean
+  /** The owner manages settings, indexers, profiles and deletions. */
+  isOwner: boolean
+}
+
+export interface ProfileInput {
+  name: string
+  avatar: AvatarKey
+  pin?: string
+}
+
 export interface User {
   id: number
   username: string
+  /** Active profile for this browser, or null until one is picked. */
+  profile?: Profile | null
 }
 
 export interface SetupStatus {

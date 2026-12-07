@@ -9,8 +9,8 @@ import (
 	"github.com/danielgtaylor/huma/v2/sse"
 
 	"github.com/torrflix/torrflix/ent"
+	entprofile "github.com/torrflix/torrflix/ent/profile"
 	enttorrent "github.com/torrflix/torrflix/ent/torrent"
-	entuser "github.com/torrflix/torrflix/ent/user"
 	entwatch "github.com/torrflix/torrflix/ent/watchprogress"
 	"github.com/torrflix/torrflix/internal/auth"
 	"github.com/torrflix/torrflix/internal/dto"
@@ -119,6 +119,9 @@ type deleteIn struct {
 }
 
 func (s *Server) deleteTorrent(ctx context.Context, in *deleteIn) (*Empty, error) {
+	if err := requireOwner(ctx); err != nil {
+		return nil, err
+	}
 	return &Empty{}, mapErr(s.Eng.Delete(ctx, in.ID, in.DeleteFiles))
 }
 
@@ -138,7 +141,11 @@ func (s *Server) playFile(ctx context.Context, in *FilePath) (*out[Playback], er
 	if err := s.Eng.Play(ctx, in.ID, in.Index); err != nil {
 		return nil, mapErr(err)
 	}
-	pb, err := s.Stream.Playback(ctx, user.ID, in.ID, in.Index, info(ctx).Origin)
+	profileID := 0
+	if p := auth.ProfileFrom(ctx); p != nil {
+		profileID = p.ID
+	}
+	pb, err := s.Stream.Playback(ctx, user.ID, profileID, in.ID, in.Index, info(ctx).Origin)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -153,16 +160,20 @@ func (s *Server) fileStatus(ctx context.Context, in *FilePath) (*out[FileStatus]
 	return &out[FileStatus]{FileStatus{Ready: st.Ready, BufferedBytes: st.BufferedBytes, DownRate: st.DownRate, Peers: st.Peers}}, nil
 }
 
+func profileRequired() error {
+	return problem(http.StatusConflict, "profile-required", "Select a profile first")
+}
+
 func (s *Server) putProgress(ctx context.Context, in *bodyIn[ProgressInput]) (*Empty, error) {
-	user := auth.UserFrom(ctx)
-	if user == nil {
-		return nil, problem(http.StatusUnauthorized, "unauthorized", "Authentication required")
+	prof := auth.ProfileFrom(ctx)
+	if prof == nil {
+		return nil, profileRequired()
 	}
 	b := in.Body
 	if _, err := s.DB.Torrent.Get(ctx, b.TorrentID); err != nil {
 		return nil, mapErr(engine.ErrNotFound)
 	}
-	c := s.DB.WatchProgress.Create().SetUserID(user.ID).SetTorrentID(b.TorrentID).SetFileIndex(b.FileIndex).
+	c := s.DB.WatchProgress.Create().SetProfileID(prof.ID).SetTorrentID(b.TorrentID).SetFileIndex(b.FileIndex).
 		SetPositionSec(b.PositionSec).SetDurationSec(b.DurationSec).SetUpdatedAt(time.Now())
 	if b.IMDbID != "" {
 		c.SetImdbID(b.IMDbID)
@@ -175,11 +186,11 @@ func (s *Server) putProgress(ctx context.Context, in *bodyIn[ProgressInput]) (*E
 }
 
 func (s *Server) deleteProgress(ctx context.Context, in *progressDeletePath) (*Empty, error) {
-	user := auth.UserFrom(ctx)
-	if user == nil {
-		return nil, problem(http.StatusUnauthorized, "unauthorized", "Authentication required")
+	prof := auth.ProfileFrom(ctx)
+	if prof == nil {
+		return nil, profileRequired()
 	}
-	_, err := s.DB.WatchProgress.Delete().Where(entwatch.HasUserWith(entuser.ID(user.ID)),
+	_, err := s.DB.WatchProgress.Delete().Where(entwatch.HasProfileWith(entprofile.ID(prof.ID)),
 		entwatch.HasTorrentWith(enttorrent.ID(in.TorrentID)), entwatch.FileIndex(in.FileIndex)).Exec(ctx)
 	return &Empty{}, err
 }

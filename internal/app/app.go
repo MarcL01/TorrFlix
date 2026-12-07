@@ -70,6 +70,7 @@ func New(ctx context.Context, cfg config.Config, version string, ui fs.FS, log *
 		return nil, err
 	}
 	authSvc := auth.New(d.Client, cfg.Auth.Disabled, cfg.SessionTTL())
+	authSvc.SetSecret(secret)
 	metaSvc := meta.New(d.Client, st, version, filepath.Join(cfg.DataDir, "imgcache"))
 	searchSvc := search.New(d.Client, st, metaSvc, a.Bus, version)
 	a.Meta, a.Search = metaSvc, searchSvc

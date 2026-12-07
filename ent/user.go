@@ -35,11 +35,9 @@ type User struct {
 type UserEdges struct {
 	// Sessions holds the value of the sessions edge.
 	Sessions []*Session `json:"sessions,omitempty"`
-	// Progress holds the value of the progress edge.
-	Progress []*WatchProgress `json:"progress,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [2]bool
+	loadedTypes [1]bool
 }
 
 // SessionsOrErr returns the Sessions value or an error if the edge
@@ -49,15 +47,6 @@ func (e UserEdges) SessionsOrErr() ([]*Session, error) {
 		return e.Sessions, nil
 	}
 	return nil, &NotLoadedError{edge: "sessions"}
-}
-
-// ProgressOrErr returns the Progress value or an error if the edge
-// was not loaded in eager-loading.
-func (e UserEdges) ProgressOrErr() ([]*WatchProgress, error) {
-	if e.loadedTypes[1] {
-		return e.Progress, nil
-	}
-	return nil, &NotLoadedError{edge: "progress"}
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -133,11 +122,6 @@ func (_m *User) Value(name string) (ent.Value, error) {
 // QuerySessions queries the "sessions" edge of the User entity.
 func (_m *User) QuerySessions() *SessionQuery {
 	return NewUserClient(_m.config).QuerySessions(_m)
-}
-
-// QueryProgress queries the "progress" edge of the User entity.
-func (_m *User) QueryProgress() *WatchProgressQuery {
-	return NewUserClient(_m.config).QueryProgress(_m)
 }
 
 // Update returns a builder for updating this User.

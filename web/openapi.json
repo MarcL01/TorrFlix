@@ -664,6 +664,118 @@
         ],
         "type": "object"
       },
+      "Profile": {
+        "additionalProperties": false,
+        "properties": {
+          "avatar": {
+            "enum": [
+              "crimson",
+              "amber",
+              "emerald",
+              "sky",
+              "violet",
+              "rose",
+              "teal",
+              "slate"
+            ],
+            "type": "string"
+          },
+          "hasPin": {
+            "type": "boolean"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "isOwner": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "avatar",
+          "hasPin",
+          "isOwner"
+        ],
+        "type": "object"
+      },
+      "ProfileCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "avatar": {
+            "enum": [
+              "crimson",
+              "amber",
+              "emerald",
+              "sky",
+              "violet",
+              "rose",
+              "teal",
+              "slate"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "Display name (trimmed, unique case-insensitively).",
+            "maxLength": 24,
+            "minLength": 1,
+            "type": "string"
+          },
+          "pin": {
+            "description": "Optional 4-digit PIN.",
+            "pattern": "^[0-9]{4}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "avatar"
+        ],
+        "type": "object"
+      },
+      "ProfileSelect": {
+        "additionalProperties": false,
+        "properties": {
+          "pin": {
+            "description": "Required when the profile has a PIN.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ProfileUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "avatar": {
+            "enum": [
+              "crimson",
+              "amber",
+              "emerald",
+              "sky",
+              "violet",
+              "rose",
+              "teal",
+              "slate"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 24,
+            "minLength": 1,
+            "type": "string"
+          },
+          "pin": {
+            "description": "4 digits sets the PIN; an empty string removes it.",
+            "pattern": "^([0-9]{4})?$",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "ProgressInput": {
         "additionalProperties": false,
         "properties": {
@@ -966,6 +1078,31 @@
         "required": [
           "number",
           "episodes"
+        ],
+        "type": "object"
+      },
+      "SetupInput": {
+        "additionalProperties": false,
+        "properties": {
+          "password": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "profileName": {
+            "description": "Name of the owner profile (defaults to the username).",
+            "maxLength": 24,
+            "type": "string"
+          },
+          "username": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "password"
         ],
         "type": "object"
       },
@@ -1582,6 +1719,16 @@
           "lastLoginAt": {
             "format": "date-time",
             "type": "string"
+          },
+          "profile": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Profile"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "username": {
             "type": "string"
@@ -2263,6 +2410,226 @@
         ]
       }
     },
+    "/api/profiles": {
+      "get": {
+        "operationId": "list-profiles",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Profile"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List profiles (owner first)",
+        "tags": [
+          "profiles"
+        ]
+      },
+      "post": {
+        "operationId": "create-profile",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Profile"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Create a profile (owner only)",
+        "tags": [
+          "profiles"
+        ]
+      }
+    },
+    "/api/profiles/{id}": {
+      "delete": {
+        "operationId": "delete-profile",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete a profile and its watch history (owner only)",
+        "tags": [
+          "profiles"
+        ]
+      },
+      "put": {
+        "operationId": "update-profile",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Profile"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Update a profile (owner, or the profile itself)",
+        "tags": [
+          "profiles"
+        ]
+      }
+    },
+    "/api/profiles/{id}/select": {
+      "post": {
+        "operationId": "select-profile",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileSelect"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Profile"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Select the active profile (PIN if set)",
+        "tags": [
+          "profiles"
+        ]
+      }
+    },
     "/api/progress": {
       "put": {
         "operationId": "save-progress",
@@ -2630,7 +2997,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Credentials"
+                "$ref": "#/components/schemas/SetupInput"
               }
             }
           },
@@ -2665,7 +3032,7 @@
             "description": "Error"
           }
         },
-        "summary": "Create the admin account (only while no user exists)",
+        "summary": "Create the admin account and owner profile (only while no user exists)",
         "tags": [
           "setup"
         ]

@@ -22,6 +22,7 @@ const (
 	tagPlayback = "playback"
 	tagProgress = "progress"
 	tagEvents   = "events"
+	tagProfiles = "profiles"
 )
 
 // ---- input / output envelopes ------------------------------------------
@@ -63,12 +64,31 @@ type listTorrentsIn struct {
 }
 
 type loginOut struct {
-	SetCookie http.Cookie `header:"Set-Cookie"`
+	SetCookie []http.Cookie `header:"Set-Cookie"`
 	Body      User
 }
 
 type logoutOut struct {
+	SetCookie []http.Cookie `header:"Set-Cookie"`
+}
+
+type selectOut struct {
 	SetCookie http.Cookie `header:"Set-Cookie"`
+	Body      Profile
+}
+
+type profileIDPath struct {
+	ID int `path:"id" minimum:"1"`
+}
+
+type profileUpdateIn struct {
+	ID   int `path:"id" minimum:"1"`
+	Body ProfileUpdate
+}
+
+type profileSelectIn struct {
+	ID   int `path:"id" minimum:"1"`
+	Body ProfileSelect
 }
 
 type progressDeletePath struct {
@@ -88,10 +108,17 @@ func (s *Server) Register(api huma.API) {
 
 	// setup / auth
 	huma.Register(api, op("GET", "/api/setup", "get-setup", tagSetup, "First-run setup state"), s.getSetup)
-	huma.Register(api, op("POST", "/api/setup", "complete-setup", tagSetup, "Create the admin account (only while no user exists)"), s.postSetup)
+	huma.Register(api, op("POST", "/api/setup", "complete-setup", tagSetup, "Create the admin account and owner profile (only while no user exists)"), s.postSetup)
 	huma.Register(api, op("POST", "/api/auth/login", "login", tagAuth, "Log in"), s.login)
 	huma.Register(api, op("POST", "/api/auth/logout", "logout", tagAuth, "Log out"), s.logout)
 	huma.Register(api, op("GET", "/api/auth/me", "get-me", tagAuth, "Current user"), s.me)
+
+	// profiles
+	huma.Register(api, op("GET", "/api/profiles", "list-profiles", tagProfiles, "List profiles (owner first)"), s.listProfiles)
+	huma.Register(api, op("POST", "/api/profiles", "create-profile", tagProfiles, "Create a profile (owner only)"), s.createProfile)
+	huma.Register(api, op("PUT", "/api/profiles/{id}", "update-profile", tagProfiles, "Update a profile (owner, or the profile itself)"), s.updateProfile)
+	huma.Register(api, op("DELETE", "/api/profiles/{id}", "delete-profile", tagProfiles, "Delete a profile and its watch history (owner only)"), s.deleteProfile)
+	huma.Register(api, op("POST", "/api/profiles/{id}/select", "select-profile", tagProfiles, "Select the active profile (PIN if set)"), s.selectProfile)
 
 	// settings
 	huma.Register(api, op("GET", "/api/settings/prowlarr", "get-prowlarr-settings", tagSettings, "Prowlarr connection"), s.getProwlarr)
@@ -157,7 +184,7 @@ var _ = context.Background
 // nullable object references through struct tags).
 func nullableRefs(api huma.API) {
 	schemas := api.OpenAPI().Components.Schemas
-	for _, p := range [][2]string{{"SystemInfo", "torrentInterface"}, {"HomeCatalog", "hero"}} {
+	for _, p := range [][2]string{{"SystemInfo", "torrentInterface"}, {"HomeCatalog", "hero"}, {"User", "profile"}} {
 		sc := schemas.Map()[p[0]]
 		if sc == nil || sc.Properties[p[1]] == nil {
 			continue

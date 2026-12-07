@@ -12,8 +12,8 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/torrflix/torrflix/ent/predicate"
+	"github.com/torrflix/torrflix/ent/profile"
 	"github.com/torrflix/torrflix/ent/torrent"
-	"github.com/torrflix/torrflix/ent/user"
 	"github.com/torrflix/torrflix/ent/watchprogress"
 )
 
@@ -127,15 +127,15 @@ func (_u *WatchProgressUpdate) SetNillableUpdatedAt(v *time.Time) *WatchProgress
 	return _u
 }
 
-// SetUserID sets the "user" edge to the User entity by ID.
-func (_u *WatchProgressUpdate) SetUserID(id int) *WatchProgressUpdate {
-	_u.mutation.SetUserID(id)
+// SetProfileID sets the "profile" edge to the Profile entity by ID.
+func (_u *WatchProgressUpdate) SetProfileID(id int) *WatchProgressUpdate {
+	_u.mutation.SetProfileID(id)
 	return _u
 }
 
-// SetUser sets the "user" edge to the User entity.
-func (_u *WatchProgressUpdate) SetUser(v *User) *WatchProgressUpdate {
-	return _u.SetUserID(v.ID)
+// SetProfile sets the "profile" edge to the Profile entity.
+func (_u *WatchProgressUpdate) SetProfile(v *Profile) *WatchProgressUpdate {
+	return _u.SetProfileID(v.ID)
 }
 
 // SetTorrentID sets the "torrent" edge to the Torrent entity by ID.
@@ -154,9 +154,9 @@ func (_u *WatchProgressUpdate) Mutation() *WatchProgressMutation {
 	return _u.mutation
 }
 
-// ClearUser clears the "user" edge to the User entity.
-func (_u *WatchProgressUpdate) ClearUser() *WatchProgressUpdate {
-	_u.mutation.ClearUser()
+// ClearProfile clears the "profile" edge to the Profile entity.
+func (_u *WatchProgressUpdate) ClearProfile() *WatchProgressUpdate {
+	_u.mutation.ClearProfile()
 	return _u
 }
 
@@ -195,8 +195,8 @@ func (_u *WatchProgressUpdate) ExecX(ctx context.Context) {
 
 // check runs all checks and user-defined validators on the builder.
 func (_u *WatchProgressUpdate) check() error {
-	if _u.mutation.UserCleared() && len(_u.mutation.UserIDs()) > 0 {
-		return errors.New(`ent: clearing a required unique edge "WatchProgress.user"`)
+	if _u.mutation.ProfileCleared() && len(_u.mutation.ProfileIDs()) > 0 {
+		return errors.New(`ent: clearing a required unique edge "WatchProgress.profile"`)
 	}
 	if _u.mutation.TorrentCleared() && len(_u.mutation.TorrentIDs()) > 0 {
 		return errors.New(`ent: clearing a required unique edge "WatchProgress.torrent"`)
@@ -243,28 +243,28 @@ func (_u *WatchProgressUpdate) sqlSave(ctx context.Context) (_node int, err erro
 	if value, ok := _u.mutation.UpdatedAt(); ok {
 		_spec.SetField(watchprogress.FieldUpdatedAt, field.TypeTime, value)
 	}
-	if _u.mutation.UserCleared() {
+	if _u.mutation.ProfileCleared() {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: true,
-			Table:   watchprogress.UserTable,
-			Columns: []string{watchprogress.UserColumn},
+			Table:   watchprogress.ProfileTable,
+			Columns: []string{watchprogress.ProfileColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(user.FieldID, field.TypeInt),
+				IDSpec: sqlgraph.NewFieldSpec(profile.FieldID, field.TypeInt),
 			},
 		}
 		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
 	}
-	if nodes := _u.mutation.UserIDs(); len(nodes) > 0 {
+	if nodes := _u.mutation.ProfileIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: true,
-			Table:   watchprogress.UserTable,
-			Columns: []string{watchprogress.UserColumn},
+			Table:   watchprogress.ProfileTable,
+			Columns: []string{watchprogress.ProfileColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(user.FieldID, field.TypeInt),
+				IDSpec: sqlgraph.NewFieldSpec(profile.FieldID, field.TypeInt),
 			},
 		}
 		for _, k := range nodes {
@@ -418,15 +418,15 @@ func (_u *WatchProgressUpdateOne) SetNillableUpdatedAt(v *time.Time) *WatchProgr
 	return _u
 }
 
-// SetUserID sets the "user" edge to the User entity by ID.
-func (_u *WatchProgressUpdateOne) SetUserID(id int) *WatchProgressUpdateOne {
-	_u.mutation.SetUserID(id)
+// SetProfileID sets the "profile" edge to the Profile entity by ID.
+func (_u *WatchProgressUpdateOne) SetProfileID(id int) *WatchProgressUpdateOne {
+	_u.mutation.SetProfileID(id)
 	return _u
 }
 
-// SetUser sets the "user" edge to the User entity.
-func (_u *WatchProgressUpdateOne) SetUser(v *User) *WatchProgressUpdateOne {
-	return _u.SetUserID(v.ID)
+// SetProfile sets the "profile" edge to the Profile entity.
+func (_u *WatchProgressUpdateOne) SetProfile(v *Profile) *WatchProgressUpdateOne {
+	return _u.SetProfileID(v.ID)
 }
 
 // SetTorrentID sets the "torrent" edge to the Torrent entity by ID.
@@ -445,9 +445,9 @@ func (_u *WatchProgressUpdateOne) Mutation() *WatchProgressMutation {
 	return _u.mutation
 }
 
-// ClearUser clears the "user" edge to the User entity.
-func (_u *WatchProgressUpdateOne) ClearUser() *WatchProgressUpdateOne {
-	_u.mutation.ClearUser()
+// ClearProfile clears the "profile" edge to the Profile entity.
+func (_u *WatchProgressUpdateOne) ClearProfile() *WatchProgressUpdateOne {
+	_u.mutation.ClearProfile()
 	return _u
 }
 
@@ -499,8 +499,8 @@ func (_u *WatchProgressUpdateOne) ExecX(ctx context.Context) {
 
 // check runs all checks and user-defined validators on the builder.
 func (_u *WatchProgressUpdateOne) check() error {
-	if _u.mutation.UserCleared() && len(_u.mutation.UserIDs()) > 0 {
-		return errors.New(`ent: clearing a required unique edge "WatchProgress.user"`)
+	if _u.mutation.ProfileCleared() && len(_u.mutation.ProfileIDs()) > 0 {
+		return errors.New(`ent: clearing a required unique edge "WatchProgress.profile"`)
 	}
 	if _u.mutation.TorrentCleared() && len(_u.mutation.TorrentIDs()) > 0 {
 		return errors.New(`ent: clearing a required unique edge "WatchProgress.torrent"`)
@@ -564,28 +564,28 @@ func (_u *WatchProgressUpdateOne) sqlSave(ctx context.Context) (_node *WatchProg
 	if value, ok := _u.mutation.UpdatedAt(); ok {
 		_spec.SetField(watchprogress.FieldUpdatedAt, field.TypeTime, value)
 	}
-	if _u.mutation.UserCleared() {
+	if _u.mutation.ProfileCleared() {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: true,
-			Table:   watchprogress.UserTable,
-			Columns: []string{watchprogress.UserColumn},
+			Table:   watchprogress.ProfileTable,
+			Columns: []string{watchprogress.ProfileColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(user.FieldID, field.TypeInt),
+				IDSpec: sqlgraph.NewFieldSpec(profile.FieldID, field.TypeInt),
 			},
 		}
 		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
 	}
-	if nodes := _u.mutation.UserIDs(); len(nodes) > 0 {
+	if nodes := _u.mutation.ProfileIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
 			Inverse: true,
-			Table:   watchprogress.UserTable,
-			Columns: []string{watchprogress.UserColumn},
+			Table:   watchprogress.ProfileTable,
+			Columns: []string{watchprogress.ProfileColumn},
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
-				IDSpec: sqlgraph.NewFieldSpec(user.FieldID, field.TypeInt),
+				IDSpec: sqlgraph.NewFieldSpec(profile.FieldID, field.TypeInt),
 			},
 		}
 		for _, k := range nodes {

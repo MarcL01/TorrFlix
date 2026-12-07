@@ -28,7 +28,9 @@ type env struct {
 	prowlarrURL string
 }
 
-func setup(t *testing.T) *env {
+func setup(t *testing.T) *env { return setupWith(t, nil) }
+
+func setupWith(t *testing.T, mod func(*config.Config)) *env {
 	t.Helper()
 	e := &env{}
 	prowlarr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -70,6 +72,9 @@ func setup(t *testing.T) *env {
 	cfg.DataDir = dir
 	cfg.Torrent.DownloadsDir = dir + "/dl"
 	cfg.Torrent.DHT = false
+	if mod != nil {
+		mod(&cfg)
+	}
 	ui := fstest.MapFS{"index.html": {Data: []byte("<html>ui</html>")}, "assets/app.js": {Data: []byte("x")}}
 	a, err := New(context.Background(), cfg, "test", ui, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {

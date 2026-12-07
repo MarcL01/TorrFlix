@@ -11,6 +11,11 @@ type (
 	SetupStatus           = dto.SetupStatus
 	Credentials           = dto.Credentials
 	User                  = dto.User
+	SetupInput            = dto.SetupInput
+	Profile               = dto.Profile
+	ProfileCreate         = dto.ProfileCreate
+	ProfileUpdate         = dto.ProfileUpdate
+	ProfileSelect         = dto.ProfileSelect
 	ProwlarrSettings      = dto.ProwlarrSettings
 	ProwlarrSettingsSaved = dto.ProwlarrSettingsSaved
 	ProwlarrInput         = dto.ProwlarrInput

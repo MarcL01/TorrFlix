@@ -11,6 +11,7 @@ export * from './events/events';
 export * from './indexers/indexers';
 export * from './meta/meta';
 export * from './playback/playback';
+export * from './profiles/profiles';
 export * from './progress/progress';
 export * from './search/search';
 export * from './settings/settings';

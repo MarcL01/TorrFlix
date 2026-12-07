@@ -13,11 +13,14 @@ import {
   TextField,
   toast,
 } from '@heroui/react'
-import { CheckCircle2, Globe, KeyRound, Lock, LogOut, RefreshCw, Server, ShieldCheck, ShieldAlert, XCircle } from 'lucide-react'
+import { CheckCircle2, Crown, Globe, KeyRound, Lock, LogOut, Pencil, Plus, RefreshCw, Server, ShieldCheck, ShieldAlert, Users, XCircle } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
+import { ProfileAvatar, ProfileFormModal } from '@/components/Profile'
 import {
   useIndexers,
+  useIsOwner,
+  useProfiles,
   useIndexerSelection,
   useLogout,
   useMe,
@@ -29,7 +32,7 @@ import {
   useSystem,
   useTestProwlarr,
 } from '@/data/hooks'
-import type { Indexer, ProwlarrTestResult } from '@/data/types'
+import type { Indexer, Profile, ProwlarrTestResult } from '@/data/types'
 import { bytes, cn } from '@/lib/format'
 
 function Panel({ title, description, children, aside }: { title: string; description?: React.ReactNode; children: React.ReactNode; aside?: React.ReactNode }) {
@@ -381,25 +384,110 @@ function AccountPanel() {
   )
 }
 
-type Tab = 'prowlarr' | 'metadata' | 'server' | 'account'
+function ProfilesPanel() {
+  const { data: me } = useMe()
+  const { data: profiles, isLoading } = useProfiles()
+  const isOwner = useIsOwner()
+  const [editing, setEditing] = useState<Profile | 'new' | null>(null)
+  const current = me?.profile
+  return (
+    <Panel
+      title="Profiles"
+      description={
+        isOwner
+          ? 'Everyone gets their own Continue Watching and resume points. Downloads are shared by all profiles.'
+          : 'You can change your own name, colour and PIN. Ask the owner to add or remove profiles.'
+      }
+      aside={
+        isOwner && (profiles?.length ?? 0) < 8 ? (
+          <Button size="sm" onPress={() => setEditing('new')}>
+            <Plus className="size-4" /> Add profile
+          </Button>
+        ) : (
+          <Users className="size-5 text-muted" />
+        )
+      }
+    >
+      {isLoading ? (
+        <div className="space-y-2">
+          {[0, 1].map((i) => (
+            <div key={i} className="h-16 rounded-xl skeleton-shine" />
+          ))}
+        </div>
+      ) : (
+        <ul className="divide-y divide-white/5">
+          {profiles?.map((p) => {
+            const canEdit = isOwner || p.id === current?.id
+            return (
+              <li key={p.id} className="flex items-center gap-4 py-3">
+                <ProfileAvatar name={p.name} avatar={p.avatar} className="size-12 shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-semibold">{p.name}</p>
+                  <div className="mt-1 flex flex-wrap gap-1.5">
+                    {p.isOwner && (
+                      <Chip size="sm" variant="soft" color="accent">
+                        <Crown className="size-3" /> Owner
+                      </Chip>
+                    )}
+                    {p.id === current?.id && (
+                      <Chip size="sm" variant="soft">
+                        You
+                      </Chip>
+                    )}
+                    {p.hasPin && (
+                      <Chip size="sm" variant="soft">
+                        <Lock className="size-3" /> PIN
+                      </Chip>
+                    )}
+                  </div>
+                </div>
+                {canEdit && (
+                  <Button size="sm" variant="ghost" aria-label={`Edit ${p.name}`} onPress={() => setEditing(p)}>
+                    <Pencil className="size-4" /> <span className="hidden sm:inline">Edit</span>
+                  </Button>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {editing && (
+        <ProfileFormModal
+          key={editing === 'new' ? 'new' : editing.id}
+          isOpen
+          onOpenChange={(o) => !o && setEditing(null)}
+          profile={editing === 'new' ? undefined : editing}
+          canDelete={isOwner && editing !== 'new' && !editing.isOwner}
+        />
+      )}
+    </Panel>
+  )
+}
+
+type Tab = 'prowlarr' | 'metadata' | 'profiles' | 'server' | 'account'
+
+const TABS: { id: Tab; label: string; short: string; ownerOnly?: boolean }[] = [
+  { id: 'prowlarr', label: 'Prowlarr & Indexers', short: 'Prowlarr', ownerOnly: true },
+  { id: 'metadata', label: 'Metadata', short: 'Metadata', ownerOnly: true },
+  { id: 'profiles', label: 'Profiles', short: 'Profiles' },
+  { id: 'server', label: 'Server', short: 'Server' },
+  { id: 'account', label: 'Account', short: 'Account' },
+]
 
 export default function SettingsPage() {
   const [params, setParams] = useSearchParams()
-  const tab = (params.get('tab') as Tab) || 'prowlarr'
+  const isOwner = useIsOwner()
+  // Only the owner profile can change server-wide settings; the server enforces this too.
+  const tabs = TABS.filter((t) => isOwner || !t.ownerOnly)
+  const asked = params.get('tab') as Tab | null
+  const tab = asked && tabs.some((t) => t.id === asked) ? asked : tabs[0].id
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-[var(--gutter)] pb-20 pt-28">
       <h1 className="text-3xl font-black tracking-tight sm:text-4xl">Settings</h1>
       <Tabs selectedKey={tab} onSelectionChange={(k) => setParams({ tab: String(k) }, { replace: true })}>
         <Tabs.ListContainer>
           <Tabs.List aria-label="Settings sections">
-            {(
-              [
-                ['prowlarr', 'Prowlarr & Indexers', 'Prowlarr'],
-                ['metadata', 'Metadata', 'Metadata'],
-                ['server', 'Server', 'Server'],
-                ['account', 'Account', 'Account'],
-              ] as const
-            ).map(([k, l, short]) => (
+            {tabs.map(({ id: k, label: l, short }) => (
               <Tabs.Tab key={k} id={k}>
                 <span className="hidden sm:inline">{l}</span>
                 <span className="sm:hidden">{short}</span>
@@ -408,12 +496,19 @@ export default function SettingsPage() {
             ))}
           </Tabs.List>
         </Tabs.ListContainer>
-        <Tabs.Panel id="prowlarr" className="space-y-5 pt-6">
-          <ProwlarrPanel />
-          <IndexersPanel />
-        </Tabs.Panel>
-        <Tabs.Panel id="metadata" className="pt-6">
-          <MetadataPanel />
+        {isOwner && (
+          <>
+            <Tabs.Panel id="prowlarr" className="space-y-5 pt-6">
+              <ProwlarrPanel />
+              <IndexersPanel />
+            </Tabs.Panel>
+            <Tabs.Panel id="metadata" className="pt-6">
+              <MetadataPanel />
+            </Tabs.Panel>
+          </>
+        )}
+        <Tabs.Panel id="profiles" className="pt-6">
+          <ProfilesPanel />
         </Tabs.Panel>
         <Tabs.Panel id="server" className="pt-6">
           <ServerPanel />

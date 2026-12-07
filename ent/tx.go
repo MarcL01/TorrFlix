@@ -18,6 +18,8 @@ type Tx struct {
 	Indexer *IndexerClient
 	// MetaCache is the client for interacting with the MetaCache builders.
 	MetaCache *MetaCacheClient
+	// Profile is the client for interacting with the Profile builders.
+	Profile *ProfileClient
 	// Session is the client for interacting with the Session builders.
 	Session *SessionClient
 	// Setting is the client for interacting with the Setting builders.
@@ -163,6 +165,7 @@ func (tx *Tx) Client() *Client {
 func (tx *Tx) init() {
 	tx.Indexer = NewIndexerClient(tx.config)
 	tx.MetaCache = NewMetaCacheClient(tx.config)
+	tx.Profile = NewProfileClient(tx.config)
 	tx.Session = NewSessionClient(tx.config)
 	tx.Setting = NewSettingClient(tx.config)
 	tx.Torrent = NewTorrentClient(tx.config)

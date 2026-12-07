@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/torrflix/torrflix/ent"
+	entprofile "github.com/torrflix/torrflix/ent/profile"
 	enttorrent "github.com/torrflix/torrflix/ent/torrent"
-	entuser "github.com/torrflix/torrflix/ent/user"
 	entwatch "github.com/torrflix/torrflix/ent/watchprogress"
 	"github.com/torrflix/torrflix/internal/auth"
 	"github.com/torrflix/torrflix/internal/dto"
@@ -71,13 +71,13 @@ func (s *Server) itemFromTorrent(ctx context.Context, t *ent.Torrent) dto.MetaIt
 }
 
 func (s *Server) homeCatalog(ctx context.Context, in *Empty) (*out[HomeCatalog], error) {
-	user := auth.UserFrom(ctx)
+	prof := auth.ProfileFrom(ctx)
 	cat := HomeCatalog{Rows: []CatalogRow{}}
 	ms, _ := s.Settings.Metadata(ctx)
 
 	// Continue watching.
-	if user != nil {
-		wps, _ := s.DB.WatchProgress.Query().Where(entwatch.HasUserWith(entuser.ID(user.ID)), entwatch.PositionSecGT(5)).
+	if prof != nil {
+		wps, _ := s.DB.WatchProgress.Query().Where(entwatch.HasProfileWith(entprofile.ID(prof.ID)), entwatch.PositionSecGT(5)).
 			WithTorrent().Order(ent.Desc(entwatch.FieldUpdatedAt)).Limit(40).All(ctx)
 		items := []dto.MetaItem{}
 		seen := map[int]bool{}

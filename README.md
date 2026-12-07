@@ -12,6 +12,7 @@ connections are refused).
 ## Features
 
 - **Netflix-style browsing**: billboard, rails, continue watching, title pages with episode pickers
+- **Profiles**: a "Who's watching?" picker with optional 4-digit PINs; everyone keeps their own Continue Watching and resume points, downloads are shared
 - **Prowlarr-only search**: connect once, every indexer is discovered and searched; untick the ones you want skipped
 - **Stream or download**: play while downloading, or keep it; the Download button shows live progress and can't be clicked twice
 - **Never seeds**: uploads disabled, inbound peers refused, torrents leave the swarm when complete
@@ -29,6 +30,8 @@ connections are refused).
 | **Search:** releases grouped under the title they belong to | **Player:** subtitles, speed, PiP, AirPlay, Chromecast, "Open in…" |
 | ![Downloads with live progress](docs/screenshots/downloads.jpg) | ![Indexer selection](docs/screenshots/indexers.jpg) |
 | **Downloads:** live progress, pause/resume, file picker, upload stuck at 0 B | **Indexers:** auto-discovered from Prowlarr, all on by default |
+| ![Who's watching? profile picker](docs/screenshots/profiles.jpg) | ![Managing profiles in Settings](docs/screenshots/manage-profiles.jpg) |
+| **Profiles:** pick who's watching; locked profiles ask for their PIN | **Manage profiles:** names, colours and PINs; the owner adds and removes them |
 
 ![TorrFlix on phones](docs/screenshots/mobile.jpg)
 
@@ -46,6 +49,20 @@ Download the binary for your platform from the releases page (or build it, see
 
 Open `http://localhost:8080`, create the admin account, then **Settings -> Prowlarr** and enter your
 Prowlarr URL and API key. Everything else is optional.
+
+### Profiles
+
+Setup also creates the **owner profile**. Add more under **Settings -> Profiles** (up to 8), each with an
+optional 4-digit PIN. After signing in, everyone picks their profile from "Who's watching?".
+
+- **Per profile:** Continue Watching and resume positions.
+- **Shared:** the download library, the streaming cache and all server settings.
+- **Owner only:** Prowlarr, indexers, metadata keys, adding/removing profiles and deleting downloads.
+  Other profiles can browse, play, download, pause and resume, and edit their own name, colour and PIN.
+
+PINs keep household members out of each other's profiles; they are not a security boundary for the server
+itself (anyone who can sign in can see the shared library). With `auth.disabled`, the proxy-authenticated
+user lands on the same picker.
 
 Targets: linux amd64/arm64/armv7, macOS amd64/arm64, Windows amd64/arm64, FreeBSD amd64.
 

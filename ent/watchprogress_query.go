@@ -12,8 +12,8 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/torrflix/torrflix/ent/predicate"
+	"github.com/torrflix/torrflix/ent/profile"
 	"github.com/torrflix/torrflix/ent/torrent"
-	"github.com/torrflix/torrflix/ent/user"
 	"github.com/torrflix/torrflix/ent/watchprogress"
 )
 
@@ -24,7 +24,7 @@ type WatchProgressQuery struct {
 	order       []watchprogress.OrderOption
 	inters      []Interceptor
 	predicates  []predicate.WatchProgress
-	withUser    *UserQuery
+	withProfile *ProfileQuery
 	withTorrent *TorrentQuery
 	withFKs     bool
 	// intermediate query (i.e. traversal path).
@@ -63,9 +63,9 @@ func (_q *WatchProgressQuery) Order(o ...watchprogress.OrderOption) *WatchProgre
 	return _q
 }
 
-// QueryUser chains the current query on the "user" edge.
-func (_q *WatchProgressQuery) QueryUser() *UserQuery {
-	query := (&UserClient{config: _q.config}).Query()
+// QueryProfile chains the current query on the "profile" edge.
+func (_q *WatchProgressQuery) QueryProfile() *ProfileQuery {
+	query := (&ProfileClient{config: _q.config}).Query()
 	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
 		if err := _q.prepareQuery(ctx); err != nil {
 			return nil, err
@@ -76,8 +76,8 @@ func (_q *WatchProgressQuery) QueryUser() *UserQuery {
 		}
 		step := sqlgraph.NewStep(
 			sqlgraph.From(watchprogress.Table, watchprogress.FieldID, selector),
-			sqlgraph.To(user.Table, user.FieldID),
-			sqlgraph.Edge(sqlgraph.M2O, true, watchprogress.UserTable, watchprogress.UserColumn),
+			sqlgraph.To(profile.Table, profile.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, watchprogress.ProfileTable, watchprogress.ProfileColumn),
 		)
 		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
 		return fromU, nil
@@ -299,7 +299,7 @@ func (_q *WatchProgressQuery) Clone() *WatchProgressQuery {
 		order:       append([]watchprogress.OrderOption{}, _q.order...),
 		inters:      append([]Interceptor{}, _q.inters...),
 		predicates:  append([]predicate.WatchProgress{}, _q.predicates...),
-		withUser:    _q.withUser.Clone(),
+		withProfile: _q.withProfile.Clone(),
 		withTorrent: _q.withTorrent.Clone(),
 		// clone intermediate query.
 		sql:  _q.sql.Clone(),
@@ -307,14 +307,14 @@ func (_q *WatchProgressQuery) Clone() *WatchProgressQuery {
 	}
 }
 
-// WithUser tells the query-builder to eager-load the nodes that are connected to
-// the "user" edge. The optional arguments are used to configure the query builder of the edge.
-func (_q *WatchProgressQuery) WithUser(opts ...func(*UserQuery)) *WatchProgressQuery {
-	query := (&UserClient{config: _q.config}).Query()
+// WithProfile tells the query-builder to eager-load the nodes that are connected to
+// the "profile" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *WatchProgressQuery) WithProfile(opts ...func(*ProfileQuery)) *WatchProgressQuery {
+	query := (&ProfileClient{config: _q.config}).Query()
 	for _, opt := range opts {
 		opt(query)
 	}
-	_q.withUser = query
+	_q.withProfile = query
 	return _q
 }
 
@@ -409,11 +409,11 @@ func (_q *WatchProgressQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([
 		withFKs     = _q.withFKs
 		_spec       = _q.querySpec()
 		loadedTypes = [2]bool{
-			_q.withUser != nil,
+			_q.withProfile != nil,
 			_q.withTorrent != nil,
 		}
 	)
-	if _q.withUser != nil || _q.withTorrent != nil {
+	if _q.withProfile != nil || _q.withTorrent != nil {
 		withFKs = true
 	}
 	if withFKs {
@@ -437,9 +437,9 @@ func (_q *WatchProgressQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([
 	if len(nodes) == 0 {
 		return nodes, nil
 	}
-	if query := _q.withUser; query != nil {
-		if err := _q.loadUser(ctx, query, nodes, nil,
-			func(n *WatchProgress, e *User) { n.Edges.User = e }); err != nil {
+	if query := _q.withProfile; query != nil {
+		if err := _q.loadProfile(ctx, query, nodes, nil,
+			func(n *WatchProgress, e *Profile) { n.Edges.Profile = e }); err != nil {
 			return nil, err
 		}
 	}
@@ -452,14 +452,14 @@ func (_q *WatchProgressQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([
 	return nodes, nil
 }
 
-func (_q *WatchProgressQuery) loadUser(ctx context.Context, query *UserQuery, nodes []*WatchProgress, init func(*WatchProgress), assign func(*WatchProgress, *User)) error {
+func (_q *WatchProgressQuery) loadProfile(ctx context.Context, query *ProfileQuery, nodes []*WatchProgress, init func(*WatchProgress), assign func(*WatchProgress, *Profile)) error {
 	ids := make([]int, 0, len(nodes))
 	nodeids := make(map[int][]*WatchProgress)
 	for i := range nodes {
-		if nodes[i].user_progress == nil {
+		if nodes[i].profile_progress == nil {
 			continue
 		}
-		fk := *nodes[i].user_progress
+		fk := *nodes[i].profile_progress
 		if _, ok := nodeids[fk]; !ok {
 			ids = append(ids, fk)
 		}
@@ -468,7 +468,7 @@ func (_q *WatchProgressQuery) loadUser(ctx context.Context, query *UserQuery, no
 	if len(ids) == 0 {
 		return nil
 	}
-	query.Where(user.IDIn(ids...))
+	query.Where(profile.IDIn(ids...))
 	neighbors, err := query.All(ctx)
 	if err != nil {
 		return err
@@ -476,7 +476,7 @@ func (_q *WatchProgressQuery) loadUser(ctx context.Context, query *UserQuery, no
 	for _, n := range neighbors {
 		nodes, ok := nodeids[n.ID]
 		if !ok {
-			return fmt.Errorf(`unexpected foreign-key "user_progress" returned %v`, n.ID)
+			return fmt.Errorf(`unexpected foreign-key "profile_progress" returned %v`, n.ID)
 		}
 		for i := range nodes {
 			assign(nodes[i], n)

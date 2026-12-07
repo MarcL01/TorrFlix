@@ -40,6 +40,21 @@ var (
 		Columns:    MetaCachesColumns,
 		PrimaryKey: []*schema.Column{MetaCachesColumns[0]},
 	}
+	// ProfilesColumns holds the columns for the "profiles" table.
+	ProfilesColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "name", Type: field.TypeString, Unique: true, Size: 24},
+		{Name: "avatar", Type: field.TypeString, Default: "crimson"},
+		{Name: "pin_hash", Type: field.TypeString, Nullable: true},
+		{Name: "is_owner", Type: field.TypeBool, Default: false},
+		{Name: "created_at", Type: field.TypeTime},
+	}
+	// ProfilesTable holds the schema information for the "profiles" table.
+	ProfilesTable = &schema.Table{
+		Name:       "profiles",
+		Columns:    ProfilesColumns,
+		PrimaryKey: []*schema.Column{ProfilesColumns[0]},
+	}
 	// SessionsColumns holds the columns for the "sessions" table.
 	SessionsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
@@ -175,8 +190,8 @@ var (
 		{Name: "position_sec", Type: field.TypeFloat64, Default: 0},
 		{Name: "duration_sec", Type: field.TypeFloat64, Default: 0},
 		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "profile_progress", Type: field.TypeInt},
 		{Name: "torrent_progress", Type: field.TypeInt},
-		{Name: "user_progress", Type: field.TypeInt},
 	}
 	// WatchProgressesTable holds the schema information for the "watch_progresses" table.
 	WatchProgressesTable = &schema.Table{
@@ -185,23 +200,23 @@ var (
 		PrimaryKey: []*schema.Column{WatchProgressesColumns[0]},
 		ForeignKeys: []*schema.ForeignKey{
 			{
-				Symbol:     "watch_progresses_torrents_progress",
+				Symbol:     "watch_progresses_profiles_progress",
 				Columns:    []*schema.Column{WatchProgressesColumns[6]},
-				RefColumns: []*schema.Column{TorrentsColumns[0]},
-				OnDelete:   schema.NoAction,
+				RefColumns: []*schema.Column{ProfilesColumns[0]},
+				OnDelete:   schema.Cascade,
 			},
 			{
-				Symbol:     "watch_progresses_users_progress",
+				Symbol:     "watch_progresses_torrents_progress",
 				Columns:    []*schema.Column{WatchProgressesColumns[7]},
-				RefColumns: []*schema.Column{UsersColumns[0]},
+				RefColumns: []*schema.Column{TorrentsColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
 		},
 		Indexes: []*schema.Index{
 			{
-				Name:    "watchprogress_file_index_user_progress_torrent_progress",
+				Name:    "watchprogress_file_index_profile_progress_torrent_progress",
 				Unique:  true,
-				Columns: []*schema.Column{WatchProgressesColumns[1], WatchProgressesColumns[7], WatchProgressesColumns[6]},
+				Columns: []*schema.Column{WatchProgressesColumns[1], WatchProgressesColumns[6], WatchProgressesColumns[7]},
 			},
 			{
 				Name:    "watchprogress_updated_at",
@@ -214,6 +229,7 @@ var (
 	Tables = []*schema.Table{
 		IndexersTable,
 		MetaCachesTable,
+		ProfilesTable,
 		SessionsTable,
 		SettingsTable,
 		TorrentsTable,
@@ -226,6 +242,6 @@ var (
 func init() {
 	SessionsTable.ForeignKeys[0].RefTable = UsersTable
 	TorrentFilesTable.ForeignKeys[0].RefTable = TorrentsTable
-	WatchProgressesTable.ForeignKeys[0].RefTable = TorrentsTable
-	WatchProgressesTable.ForeignKeys[1].RefTable = UsersTable
+	WatchProgressesTable.ForeignKeys[0].RefTable = ProfilesTable
+	WatchProgressesTable.ForeignKeys[1].RefTable = TorrentsTable
 }

@@ -15,7 +15,9 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/argon2"
 	"golang.org/x/time/rate"
@@ -41,6 +43,11 @@ type Service struct {
 	mu       sync.Mutex
 	limiters map[string]*rate.Limiter
 	synth    *ent.User
+
+	pinLimiters map[string]*rate.Limiter
+	pmu         sync.Mutex // serialises profile create/update (limit and name checks)
+	secret      []byte
+	ownerReady  atomic.Bool
 }
 
 func New(c *ent.Client, disabled bool, ttl time.Duration) *Service {
@@ -60,8 +67,8 @@ func (s *Service) NeedsSetup(ctx context.Context) (bool, error) {
 	return n == 0, err
 }
 
-// Setup creates the first (admin) user.
-func (s *Service) Setup(ctx context.Context, username, password string) (*ent.User, error) {
+// Setup creates the first (admin) user and its owner profile. profileName defaults to the username.
+func (s *Service) Setup(ctx context.Context, username, password, profileName string) (*ent.User, error) {
 	ok, err := s.NeedsSetup(ctx)
 	if err != nil {
 		return nil, err
@@ -73,7 +80,39 @@ func (s *Service) Setup(ctx context.Context, username, password string) (*ent.Us
 	if err != nil {
 		return nil, err
 	}
-	return s.c.User.Create().SetUsername(strings.TrimSpace(username)).SetPasswordHash(h).Save(ctx)
+	username = strings.TrimSpace(username)
+	pname := strings.TrimSpace(profileName)
+	if pname == "" {
+		pname = truncRunes(username, MaxNameLen)
+		for len(pname) > MaxNameLen {
+			pname = truncRunes(pname, utf8.RuneCountInString(pname)-1)
+		}
+	}
+	if pname, err = NormalizeName(pname); err != nil {
+		return nil, err
+	}
+	tx, err := s.c.Tx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	u, err := tx.User.Create().SetUsername(username).SetPasswordHash(h).Save(ctx)
+	if err != nil {
+		_ = tx.Rollback()
+		return nil, err
+	}
+	if _, err := tx.Profile.Create().SetName(pname).SetAvatar("crimson").SetIsOwner(true).Save(ctx); err != nil {
+		_ = tx.Rollback()
+		return nil, err
+	}
+	return u, tx.Commit()
+}
+
+func truncRunes(s string, n int) string {
+	r := []rune(s)
+	if len(r) > n {
+		return string(r[:n])
+	}
+	return s
 }
 
 // Login verifies credentials, rate limits per IP and creates a session; returns the raw token.
@@ -118,7 +157,13 @@ func (s *Service) Logout(ctx context.Context, token string) error {
 // Authenticate resolves a session token to its user.
 func (s *Service) Authenticate(ctx context.Context, token string) (*ent.User, error) {
 	if s.disabled {
-		return s.syntheticUser(ctx), nil
+		u := s.syntheticUser(ctx)
+		if !s.ownerReady.Load() {
+			if _, err := s.EnsureOwnerProfile(ctx, "Owner"); err == nil {
+				s.ownerReady.Store(true)
+			}
+		}
+		return u, nil
 	}
 	if token == "" {
 		return nil, ErrBadCredentials
@@ -340,16 +385,29 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 					problem(w, http.StatusUnauthorized, "unauthorized", "Authentication required")
 					return
 				}
-				r = r.WithContext(context.WithValue(r.Context(), ctxKey{}, u))
+				r = r.WithContext(s.withIdentity(r, u))
 			}
 		} else if isAPI {
 			// Public API route: attach the user if there is one (e.g. /api/setup when auth is disabled).
 			if u, err := s.Authenticate(r.Context(), TokenFromRequest(r)); err == nil {
-				r = r.WithContext(context.WithValue(r.Context(), ctxKey{}, u))
+				r = r.WithContext(s.withIdentity(r, u))
 			}
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// withIdentity stores the user, the profile-cookie binding and the active profile (if valid).
+func (s *Service) withIdentity(r *http.Request, u *ent.User) context.Context {
+	ctx := context.WithValue(r.Context(), ctxKey{}, u)
+	binding := s.SessionBinding(TokenFromRequest(r))
+	ctx = context.WithValue(ctx, bindingKey{}, binding)
+	if c, err := r.Cookie(ProfileCookieName); err == nil && c.Value != "" {
+		if p := s.resolveProfile(ctx, c.Value, binding); p != nil {
+			ctx = context.WithValue(ctx, profileKey{}, p)
+		}
+	}
+	return ctx
 }
 
 func problem(w http.ResponseWriter, status int, typ, detail string) {

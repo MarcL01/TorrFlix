@@ -12,6 +12,9 @@ type Indexer func(*sql.Selector)
 // MetaCache is the predicate function for metacache builders.
 type MetaCache func(*sql.Selector)
 
+// Profile is the predicate function for profile builders.
+type Profile func(*sql.Selector)
+
 // Session is the predicate function for session builders.
 type Session func(*sql.Selector)
 

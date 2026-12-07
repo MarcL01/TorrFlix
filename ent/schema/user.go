@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"entgo.io/ent"
+	"entgo.io/ent/dialect/entsql"
 	"entgo.io/ent/schema/edge"
 	"entgo.io/ent/schema/field"
 	"entgo.io/ent/schema/index"
@@ -25,7 +26,25 @@ func (User) Fields() []ent.Field {
 func (User) Edges() []ent.Edge {
 	return []ent.Edge{
 		edge.To("sessions", Session.Type),
-		edge.To("progress", WatchProgress.Type),
+	}
+}
+
+// Profile is a Netflix-style viewer profile; only watch history is per profile.
+type Profile struct{ ent.Schema }
+
+func (Profile) Fields() []ent.Field {
+	return []ent.Field{
+		field.String("name").NotEmpty().MaxLen(24).Unique(),
+		field.String("avatar").Default("crimson"),
+		field.String("pin_hash").Optional().Nillable().Sensitive(),
+		field.Bool("is_owner").Default(false),
+		field.Time("created_at").Default(time.Now).Immutable(),
+	}
+}
+
+func (Profile) Edges() []ent.Edge {
+	return []ent.Edge{
+		edge.To("progress", WatchProgress.Type).Annotations(entsql.OnDelete(entsql.Cascade)),
 	}
 }
 
@@ -156,14 +175,14 @@ func (WatchProgress) Fields() []ent.Field {
 
 func (WatchProgress) Edges() []ent.Edge {
 	return []ent.Edge{
-		edge.From("user", User.Type).Ref("progress").Unique().Required(),
+		edge.From("profile", Profile.Type).Ref("progress").Unique().Required(),
 		edge.From("torrent", Torrent.Type).Ref("progress").Unique().Required(),
 	}
 }
 
 func (WatchProgress) Indexes() []ent.Index {
 	return []ent.Index{
-		index.Fields("file_index").Edges("user", "torrent").Unique(),
+		index.Fields("file_index").Edges("profile", "torrent").Unique(),
 		index.Fields("updated_at"),
 	}
 }

@@ -7,6 +7,7 @@ import (
 
 	"github.com/torrflix/torrflix/ent/indexer"
 	"github.com/torrflix/torrflix/ent/metacache"
+	"github.com/torrflix/torrflix/ent/profile"
 	"github.com/torrflix/torrflix/ent/schema"
 	"github.com/torrflix/torrflix/ent/session"
 	"github.com/torrflix/torrflix/ent/setting"
@@ -52,6 +53,38 @@ func init() {
 	metacacheDescKey := metacacheFields[0].Descriptor()
 	// metacache.KeyValidator is a validator for the "key" field. It is called by the builders before save.
 	metacache.KeyValidator = metacacheDescKey.Validators[0].(func(string) error)
+	profileFields := schema.Profile{}.Fields()
+	_ = profileFields
+	// profileDescName is the schema descriptor for name field.
+	profileDescName := profileFields[0].Descriptor()
+	// profile.NameValidator is a validator for the "name" field. It is called by the builders before save.
+	profile.NameValidator = func() func(string) error {
+		validators := profileDescName.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(name string) error {
+			for _, fn := range fns {
+				if err := fn(name); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// profileDescAvatar is the schema descriptor for avatar field.
+	profileDescAvatar := profileFields[1].Descriptor()
+	// profile.DefaultAvatar holds the default value on creation for the avatar field.
+	profile.DefaultAvatar = profileDescAvatar.Default.(string)
+	// profileDescIsOwner is the schema descriptor for is_owner field.
+	profileDescIsOwner := profileFields[3].Descriptor()
+	// profile.DefaultIsOwner holds the default value on creation for the is_owner field.
+	profile.DefaultIsOwner = profileDescIsOwner.Default.(bool)
+	// profileDescCreatedAt is the schema descriptor for created_at field.
+	profileDescCreatedAt := profileFields[4].Descriptor()
+	// profile.DefaultCreatedAt holds the default value on creation for the created_at field.
+	profile.DefaultCreatedAt = profileDescCreatedAt.Default.(func() time.Time)
 	sessionFields := schema.Session{}.Fields()
 	_ = sessionFields
 	// sessionDescTokenHash is the schema descriptor for token_hash field.
