@@ -355,7 +355,7 @@ func ParseCIDRs(list []string) []*net.IPNet {
 
 // publicPrefixes are reachable without a session (still subject to CSRF for writes).
 var publicExact = map[string]bool{
-	"/api/health": true, "/api/setup": true, "/api/auth/login": true, "/api/openapi.json": true,
+	"/api/health": true, "/api/setup": true, "/api/setup/interfaces": true, "/api/setup/check-dir": true, "/api/auth/login": true, "/api/openapi.json": true,
 	"/api/openapi.yaml": true, "/api/docs": true, "/api/openapi-3.0.json": true, "/api/openapi-3.0.yaml": true,
 }
 

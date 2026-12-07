@@ -53,6 +53,56 @@ export interface User {
 export interface SetupStatus {
   needsSetup: boolean
   authDisabled: boolean
+  /** No admin account yet (and sign-in is enabled). */
+  needsAccount: boolean
+  /** First run only: no config file yet, so setup also picks these and writes it. */
+  config?: SetupConfig
+}
+
+export type SetupField = 'authDisabled' | 'interface' | 'downloadsDir' | 'cacheDir' | 'cacheMax'
+
+export interface SetupConfig {
+  /** Where the config file will be written. */
+  path: string
+  authDisabled: boolean
+  interface: string
+  downloadsDir: string
+  cacheDir: string
+  cacheMax: string
+  /** Fields set by environment variables (they win over the file). */
+  locked: SetupField[]
+}
+
+export type SetupConfigInput = Partial<Omit<SetupConfig, 'path' | 'locked'>>
+
+export interface SetupInput {
+  username?: string
+  password?: string
+  profileName?: string
+  config?: SetupConfigInput
+}
+
+export interface SetupResult {
+  /** Signed-in admin; absent when sign-in was turned off. */
+  user?: User
+  /** The server restarts to apply the config: wait for a new bootId. */
+  restarting: boolean
+}
+
+export interface NetInterface {
+  name: string
+  addresses: string[]
+  up: boolean
+  vpn: boolean
+}
+
+export interface DirCheck {
+  path: string
+  exists: boolean
+  writable: boolean
+  /** -1 when unknown. */
+  freeBytes: number
+  problem?: string
 }
 
 export interface SystemInfo {
@@ -60,6 +110,7 @@ export interface SystemInfo {
   publicAddress: string
   torrentInterface: { name: string; up: boolean; addresses: string[] } | null
   downloadsDir: string
+  cacheDir: string
   playsCacheMax: number
   playsCacheUsed: number
   ffmpeg: { available: boolean; version?: string }

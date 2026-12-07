@@ -4,12 +4,13 @@ import { createBrowserRouter, Navigate, Outlet, RouterProvider, useLocation, use
 import { ApiError } from '@/data/client'
 import { useMe, useSetupStatus } from '@/data/hooks'
 import { AppLayout } from '@/layouts/AppLayout'
-import { LoginPage, SetupPage } from '@/pages/Auth'
+import { LoginPage } from '@/pages/Auth'
 import DownloadsPage from '@/pages/Downloads'
 import HomePage from '@/pages/Home'
 import ProfilesPage from '@/pages/Profiles'
 import SearchPage from '@/pages/Search'
 import SettingsPage from '@/pages/Settings'
+import { SetupPage } from '@/pages/Setup'
 import TitlePage from '@/pages/Title'
 
 // media-chrome + Cast SDK glue are heavy — only load them when watching.

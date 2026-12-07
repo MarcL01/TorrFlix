@@ -18,6 +18,10 @@ import type {
   ReleaseState,
   SearchResult,
   SetupStatus,
+  SetupInput,
+  SetupResult,
+  NetInterface,
+  DirCheck,
   SystemInfo,
   Torrent,
   TorrentStatus,
@@ -60,13 +64,56 @@ export const useMe = () =>
 export function useSetup() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (b: { username: string; password: string; profileName?: string }) => api<User>('POST', '/api/setup', b),
-    onSuccess: (u) => {
-      qc.setQueryData(qk.me, u)
-      qc.setQueryData<SetupStatus>(qk.setup, (s) => (s ? { ...s, needsSetup: false } : s))
+    mutationFn: async (b: SetupInput) => {
+      const before = b.config ? (await api<{ bootId: string }>('GET', '/api/health')).bootId : ''
+      const res = await api<SetupResult>('POST', '/api/setup', b)
+      if (res.restarting) await waitForRestart(before)
+      return res
+    },
+    onSuccess: async (res) => {
+      if (res.restarting) {
+        // A new server process: start from a clean cache.
+        qc.removeQueries()
+        await qc.fetchQuery({ queryKey: qk.setup, queryFn: () => api<SetupStatus>('GET', '/api/setup') })
+        return
+      }
+      if (res.user) qc.setQueryData(qk.me, res.user)
+      qc.setQueryData<SetupStatus>(qk.setup, (s) => (s ? { ...s, needsSetup: false, needsAccount: false } : s))
     },
   })
 }
+
+/** Resolves once /api/health answers with a bootId other than `before` (the server restarted). */
+async function waitForRestart(before: string, timeoutMs = 90_000) {
+  const until = Date.now() + timeoutMs
+  while (Date.now() < until) {
+    await new Promise((r) => setTimeout(r, 600))
+    try {
+      const h = await api<{ bootId: string }>('GET', '/api/health')
+      if (h.bootId && h.bootId !== before) return
+    } catch {
+      // Down while restarting.
+    }
+  }
+  throw new Error('TorrFlix didn’t come back after restarting. Check the server log, then reload this page.')
+}
+
+export const useSetupInterfaces = (enabled: boolean) =>
+  useQuery({
+    queryKey: ['setup', 'interfaces'],
+    queryFn: () => api<{ interfaces: NetInterface[] }>('GET', '/api/setup/interfaces').then((r) => r.interfaces),
+    enabled,
+    staleTime: 10_000,
+  })
+
+export const useCheckDir = (path: string, enabled: boolean) =>
+  useQuery({
+    queryKey: ['setup', 'dir', path],
+    queryFn: () => api<DirCheck>('POST', '/api/setup/check-dir', { path }),
+    enabled: enabled && path.trim() !== '',
+    placeholderData: keepPreviousData,
+    staleTime: 5_000,
+  })
 
 export function useLogin() {
   const qc = useQueryClient()

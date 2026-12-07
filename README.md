@@ -55,14 +55,22 @@ Download the binary for your platform from the
 
 ```sh
 chmod +x torrflix_linux_amd64 && mv torrflix_linux_amd64 torrflix
-./torrflix            # first run writes an example torrflix.toml to your OS config dir
+./torrflix            # then open http://localhost:8080
 ```
 
 Each release has a `sha256sums.txt`, and every binary carries a signed build-provenance
 attestation: `gh attestation verify torrflix_linux_amd64 --repo MarcL01/TorrFlix`.
 
-Open `http://localhost:8080`, create the admin account, then **Settings -> Prowlarr** and enter your
-Prowlarr URL and API key. Everything else is optional.
+The first time, the browser opens a short setup:
+
+1. **Sign-in:** create the admin account (or turn sign-in off when an authenticating reverse proxy
+   sits in front).
+2. **Storage:** downloads folder, streaming cache folder and cache size, with free space shown.
+3. **Network:** optionally pick your VPN's interface from a list to keep all torrent traffic on it.
+
+TorrFlix writes these to `torrflix.toml` (in your OS config dir, or the `--config` path) and
+restarts itself; until then the torrent client stays off. Then go to **Settings -> Search** and
+enter your Prowlarr URL and API key. Everything else is optional.
 
 ### Profiles
 
@@ -83,21 +91,23 @@ Targets: linux amd64/arm64/armv7, macOS amd64/arm64, Windows amd64/arm64, FreeBS
 ## Configuration
 
 Config is TOML (`--config path`, `$TORRFLIX_CONFIG`, `./torrflix.toml`, then the OS config dir).
-See [`torrflix.example.toml`](torrflix.example.toml). Every key can be overridden with an
+First-run setup creates it; see [`torrflix.example.toml`](torrflix.example.toml) for every key.
+Restart TorrFlix after editing it. Every key can be overridden with an
 environment variable `TORRFLIX_<SECTION>_<KEY>` (e.g. `TORRFLIX_TORRENT_INTERFACE=wg0`,
-`TORRFLIX_LISTEN=127.0.0.1:8080`).
+`TORRFLIX_LISTEN=127.0.0.1:8080`); setup shows those as locked.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `listen` | `0.0.0.0:8080` | HTTP listen address |
 | `public_address` | empty | External base URL for cast / m3u / external-player links; derived from the request when empty |
 | `trusted_proxies` | loopback | CIDRs whose `X-Forwarded-*` headers are honoured |
-| `data_dir` | OS data dir | Database, plays cache, cached `.torrent` files |
+| `data_dir` | OS data dir | Database, cached `.torrent` files and (by default) the streaming cache |
 | `auth.disabled` | `false` | Disable login. Only behind an authenticating reverse proxy |
 | `auth.session_ttl` | `720h` | Session lifetime |
 | `torrent.interface` | empty | Bind **all** torrent traffic to this interface (VPN kill switch) |
 | `torrent.downloads_dir` | `~/Downloads/TorrFlix` | Where downloads live |
-| `torrent.plays_cache_max` | `20GiB` | LRU cap for streamed-but-not-downloaded data |
+| `torrent.cache_dir` | `<data_dir>/plays` | Streaming cache: what you watch without downloading |
+| `torrent.plays_cache_max` | `20GiB` | Size cap for the streaming cache (oldest evicted first) |
 | `torrent.max_connections` | `200` | Peer connections per torrent |
 | `torrent.download_rate_limit` | empty | e.g. `10MiB` (per second); empty = unlimited |
 | `torrent.dht`, `torrent.pex` | `true` | Peer discovery |

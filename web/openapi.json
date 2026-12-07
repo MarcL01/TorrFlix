@@ -100,6 +100,49 @@
         ],
         "type": "object"
       },
+      "DirCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "exists": {
+            "type": "boolean"
+          },
+          "freeBytes": {
+            "description": "Free space on its volume, -1 if unknown.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "path": {
+            "description": "Absolute, cleaned path.",
+            "type": "string"
+          },
+          "problem": {
+            "type": "string"
+          },
+          "writable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path",
+          "exists",
+          "writable",
+          "freeBytes"
+        ],
+        "type": "object"
+      },
+      "DirCheckInput": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "maxLength": 1024,
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
       "Episode": {
         "additionalProperties": false,
         "properties": {
@@ -256,6 +299,10 @@
       "Health": {
         "additionalProperties": false,
         "properties": {
+          "bootId": {
+            "description": "Changes every time the server (re)starts.",
+            "type": "string"
+          },
           "ok": {
             "type": "boolean"
           },
@@ -265,7 +312,8 @@
         },
         "required": [
           "ok",
-          "version"
+          "version",
+          "bootId"
         ],
         "type": "object"
       },
@@ -610,6 +658,50 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "NetInterface": {
+        "additionalProperties": false,
+        "properties": {
+          "addresses": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "up": {
+            "description": "Up with a usable address.",
+            "type": "boolean"
+          },
+          "vpn": {
+            "description": "The name looks like a VPN tunnel.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "addresses",
+          "up",
+          "vpn"
+        ],
+        "type": "object"
+      },
+      "NetInterfaces": {
+        "additionalProperties": false,
+        "properties": {
+          "interfaces": {
+            "items": {
+              "$ref": "#/components/schemas/NetInterface"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "interfaces"
+        ],
         "type": "object"
       },
       "Playback": {
@@ -1081,12 +1173,82 @@
         ],
         "type": "object"
       },
+      "SetupConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "authDisabled": {
+            "type": "boolean"
+          },
+          "cacheDir": {
+            "type": "string"
+          },
+          "cacheMax": {
+            "description": "Streaming cache size, e.g. \"20GiB\".",
+            "type": "string"
+          },
+          "downloadsDir": {
+            "type": "string"
+          },
+          "interface": {
+            "type": "string"
+          },
+          "locked": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "path": {
+            "description": "Where the config file will be written.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "authDisabled",
+          "interface",
+          "downloadsDir",
+          "cacheDir",
+          "cacheMax",
+          "locked"
+        ],
+        "type": "object"
+      },
+      "SetupConfigInput": {
+        "additionalProperties": false,
+        "properties": {
+          "authDisabled": {
+            "description": "No sign-in at all: only behind an authenticating reverse proxy.",
+            "type": "boolean"
+          },
+          "cacheDir": {
+            "maxLength": 1024,
+            "type": "string"
+          },
+          "cacheMax": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "downloadsDir": {
+            "maxLength": 1024,
+            "type": "string"
+          },
+          "interface": {
+            "description": "Bind torrent traffic to this interface (VPN kill switch). Empty: default routing.",
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "SetupInput": {
         "additionalProperties": false,
         "properties": {
+          "config": {
+            "$ref": "#/components/schemas/SetupConfigInput"
+          },
           "password": {
             "maxLength": 256,
-            "minLength": 1,
             "type": "string"
           },
           "profileName": {
@@ -1095,14 +1257,25 @@
             "type": "string"
           },
           "username": {
+            "description": "Required unless sign-in is disabled.",
             "maxLength": 64,
-            "minLength": 1,
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "SetupResult": {
+        "additionalProperties": false,
+        "properties": {
+          "restarting": {
+            "type": "boolean"
+          },
+          "user": {
+            "$ref": "#/components/schemas/User"
+          }
+        },
         "required": [
-          "username",
-          "password"
+          "restarting"
         ],
         "type": "object"
       },
@@ -1112,13 +1285,20 @@
           "authDisabled": {
             "type": "boolean"
           },
+          "config": {
+            "$ref": "#/components/schemas/SetupConfig"
+          },
+          "needsAccount": {
+            "type": "boolean"
+          },
           "needsSetup": {
             "type": "boolean"
           }
         },
         "required": [
           "needsSetup",
-          "authDisabled"
+          "authDisabled",
+          "needsAccount"
         ],
         "type": "object"
       },
@@ -1146,6 +1326,9 @@
         "properties": {
           "authDisabled": {
             "type": "boolean"
+          },
+          "cacheDir": {
+            "type": "string"
           },
           "downloadsDir": {
             "type": "string"
@@ -1183,6 +1366,7 @@
           "publicAddress",
           "torrentInterface",
           "downloadsDir",
+          "cacheDir",
           "playsCacheMax",
           "playsCacheUsed",
           "ffmpeg",
@@ -3008,7 +3192,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/User"
+                  "$ref": "#/components/schemas/SetupResult"
                 }
               }
             },
@@ -3032,7 +3216,79 @@
             "description": "Error"
           }
         },
-        "summary": "Create the admin account and owner profile (only while no user exists)",
+        "summary": "Finish first-run setup: write the config file (first run only), create the admin account and owner profile",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/setup/check-dir": {
+      "post": {
+        "operationId": "check-setup-dir",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DirCheckInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirCheck"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Check a folder setup would use: writable, free space (first run only)",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/setup/interfaces": {
+      "get": {
+        "operationId": "list-setup-interfaces",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetInterfaces"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Network interfaces torrent traffic can be bound to (first run only)",
         "tags": [
           "setup"
         ]

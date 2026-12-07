@@ -3,6 +3,8 @@ package app
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -43,13 +45,27 @@ type App struct {
 	Meta    *meta.Service
 	Search  *search.Service
 
-	ln     net.Listener
-	cancel context.CancelFunc
+	ln       net.Listener
+	cancel   context.CancelFunc
+	restart  chan struct{}
+	firstRun bool
+}
+
+// ErrRestart is returned by Serve after a restart was requested (first-run setup wrote the
+// config): build a new App from the reloaded config.
+var ErrRestart = errors.New("restart requested")
+
+// RequestRestart makes Serve shut down gracefully and return ErrRestart.
+func (a *App) RequestRestart() {
+	select {
+	case a.restart <- struct{}{}:
+	default:
+	}
 }
 
 // New builds the app (opens DB, runs migrations, starts the engine) and binds the listener.
 func New(ctx context.Context, cfg config.Config, version string, ui fs.FS, log *slog.Logger) (*App, error) {
-	a := &App{Cfg: cfg, Version: version, Log: log, Bus: events.NewBroker()}
+	a := &App{Cfg: cfg, Version: version, Log: log, Bus: events.NewBroker(), restart: make(chan struct{}, 1)}
 	if err := os.MkdirAll(cfg.DataDir, 0o755); err != nil {
 		return nil, fmt.Errorf("data_dir: %w", err)
 	}
@@ -69,6 +85,21 @@ func New(ctx context.Context, cfg config.Config, version string, ui fs.FS, log *
 		d.Close()
 		return nil, err
 	}
+	// First run: no config file and nobody has used this server yet. Setup then also picks the
+	// folders and VPN interface, so the torrent client stays off until it has.
+	firstRun := false
+	if cfg.Path == "" && cfg.NewPath != "" {
+		n, err := d.Client.User.Query().Count(ctx)
+		if err != nil {
+			d.Close()
+			return nil, err
+		}
+		firstRun = n == 0
+	}
+	a.firstRun = firstRun
+	if firstRun {
+		log.Info("first run: finish setup in the browser to choose folders and network settings", "config", cfg.NewPath)
+	}
 	authSvc := auth.New(d.Client, cfg.Auth.Disabled, cfg.SessionTTL())
 	authSvc.SetSecret(secret)
 	metaSvc := meta.New(d.Client, st, version, filepath.Join(cfg.DataDir, "imgcache"))
@@ -84,11 +115,12 @@ func New(ctx context.Context, cfg config.Config, version string, ui fs.FS, log *
 	}
 
 	var binder *netbind.Binder
-	if cfg.Torrent.Interface != "" {
+	if cfg.Torrent.Interface != "" && !firstRun {
 		binder = netbind.New(cfg.Torrent.Interface)
 	}
 	eng := engine.New(engine.Config{
-		DataDir: cfg.DataDir, DownloadsDir: cfg.Torrent.DownloadsDir, PlaysCacheMax: cfg.PlaysCacheMax(),
+		DataDir: cfg.DataDir, DownloadsDir: cfg.Torrent.DownloadsDir, CacheDir: cfg.Torrent.CacheDir, Hold: firstRun,
+		PlaysCacheMax:  cfg.PlaysCacheMax(),
 		MaxConnections: cfg.Torrent.MaxConnections, DownloadRateLimit: cfg.DownloadRateLimit(),
 		DHT: cfg.Torrent.DHT, PEX: cfg.Torrent.PEX, UserAgent: "TorrFlix/" + version,
 		ListenHost: cfg.Torrent.ListenHost,
@@ -112,7 +144,7 @@ func New(ctx context.Context, cfg config.Config, version string, ui fs.FS, log *
 	sh := &stream.Handler{Eng: eng, DB: d.Client, Signer: stream.NewSigner(secret), FFmpeg: ff, Log: log,
 		LocalBase: "http://127.0.0.1:" + port}
 	srv := &api.Server{Version: version, Cfg: cfg, DB: d.Client, Auth: authSvc, Settings: st, Search: searchSvc, Meta: metaSvc,
-		Eng: eng, Bus: a.Bus, Stream: sh, FFmpeg: ff}
+		Eng: eng, Bus: a.Bus, Stream: sh, FFmpeg: ff, BootID: newBootID(), FirstRun: firstRun, Restart: a.RequestRestart}
 	srv.Init()
 
 	mux := http.NewServeMux()
@@ -180,7 +212,11 @@ func (a *App) Banner() string {
 	if a.Cfg.PublicAddress != "" {
 		fmt.Fprintf(&b, "  Public:  %s\n", a.Cfg.PublicAddress)
 	}
-	fmt.Fprintf(&b, "  Data:    %s\n  Downloads: %s", a.Cfg.DataDir, a.Cfg.Torrent.DownloadsDir)
+	if a.firstRun {
+		fmt.Fprintf(&b, "  First run: open a URL above to finish setup (it writes %s)", a.Cfg.NewPath)
+		return b.String()
+	}
+	fmt.Fprintf(&b, "  Data:    %s\n  Downloads: %s\n  Cache:   %s", a.Cfg.DataDir, a.Cfg.Torrent.DownloadsDir, a.Cfg.Torrent.CacheDir)
 	if a.Cfg.Torrent.Interface != "" {
 		fmt.Fprintf(&b, "\n  Torrent traffic bound to interface %q (fails closed while it is down)", a.Cfg.Torrent.Interface)
 	}
@@ -213,15 +249,23 @@ func (a *App) Serve(ctx context.Context) error {
 		}
 		return err
 	case <-ctx.Done():
+	case <-a.restart:
+		a.Log.Info("restarting to apply the new configuration")
+		a.shutdown()
+		return ErrRestart
 	}
 	a.Log.Info("shutting down")
+	a.shutdown()
+	return nil
+}
+
+func (a *App) shutdown() {
 	sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := a.Server.Shutdown(sctx); err != nil {
 		a.Server.Close() // drain window elapsed: cut remaining streams
 	}
 	a.Close()
-	return nil
 }
 
 // Close stops the engine, background jobs and the database.
@@ -235,4 +279,10 @@ func (a *App) Close() {
 	if a.DB != nil {
 		_ = a.DB.Close()
 	}
+}
+
+func newBootID() string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
 }

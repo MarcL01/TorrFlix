@@ -2,6 +2,7 @@
 package config
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -22,6 +23,7 @@ type Auth struct {
 type Torrent struct {
 	Interface         string `toml:"interface"`
 	DownloadsDir      string `toml:"downloads_dir"`
+	CacheDir          string `toml:"cache_dir"`
 	PlaysCacheMax     string `toml:"plays_cache_max"`
 	MaxConnections    int    `toml:"max_connections"`
 	DownloadRateLimit string `toml:"download_rate_limit"`
@@ -47,8 +49,12 @@ type Config struct {
 	Torrent        Torrent  `toml:"torrent"`
 	FFmpeg         FFmpeg   `toml:"ffmpeg"`
 
-	// Path is the file the config was loaded from ("" when defaults).
+	// Path is the file the config was loaded from ("" when there is none).
 	Path string `toml:"-"`
+	// NewPath is where first-run setup writes the config when no file exists yet.
+	NewPath string `toml:"-"`
+	// Env holds the keys (e.g. "torrent.interface") set by TORRFLIX_* environment variables.
+	Env map[string]bool `toml:"-"`
 }
 
 // Defaults returns the default configuration.
@@ -66,32 +72,36 @@ func Defaults() Config {
 	}
 }
 
-// Find resolves the config file path: flag, env, ./torrflix.toml, OS config dir.
-// Returns "" if none exists.
-func Find(flagPath string) string {
-	if flagPath != "" {
-		return flagPath
-	}
-	if p := os.Getenv("TORRFLIX_CONFIG"); p != "" {
-		return p
-	}
-	if _, err := os.Stat("torrflix.toml"); err == nil {
-		return "torrflix.toml"
-	}
+// DefaultPath is where TorrFlix keeps its config when none is given: <OS config dir>/torrflix/torrflix.toml.
+func DefaultPath() string {
 	if d, err := os.UserConfigDir(); err == nil {
-		p := filepath.Join(d, "torrflix", "torrflix.toml")
-		if _, err := os.Stat(p); err == nil {
-			return p
+		return filepath.Join(d, "torrflix", "torrflix.toml")
+	}
+	return "torrflix.toml"
+}
+
+// Find resolves the config file path: flag, TORRFLIX_CONFIG, ./torrflix.toml, OS config dir.
+// exists is false when there is no file yet; path is then where one should be created.
+func Find(flagPath string) (path string, exists bool) {
+	for _, p := range []string{flagPath, os.Getenv("TORRFLIX_CONFIG")} {
+		if p != "" {
+			_, err := os.Stat(p)
+			return p, err == nil
 		}
 	}
-	return ""
+	if _, err := os.Stat("torrflix.toml"); err == nil {
+		return "torrflix.toml", true
+	}
+	p := DefaultPath()
+	_, err := os.Stat(p)
+	return p, err == nil
 }
 
 // Load reads the config (if any), applies env overrides and resolves paths.
 func Load(flagPath string) (Config, error) {
 	cfg := Defaults()
-	path := Find(flagPath)
-	if path != "" {
+	path, exists := Find(flagPath)
+	if exists {
 		b, err := os.ReadFile(path)
 		if err != nil {
 			return cfg, fmt.Errorf("read config %s: %w", path, err)
@@ -100,6 +110,8 @@ func Load(flagPath string) (Config, error) {
 			return cfg, fmt.Errorf("parse config %s: %w", path, err)
 		}
 		cfg.Path = path
+	} else {
+		cfg.NewPath = path
 	}
 	applyEnv(&cfg)
 	if err := cfg.resolve(); err != nil {
@@ -110,8 +122,9 @@ func Load(flagPath string) (Config, error) {
 
 // applyEnv applies TORRFLIX_<SECTION>_<KEY> overrides using the toml tags.
 func applyEnv(cfg *Config) {
-	var walk func(v reflect.Value, prefix string)
-	walk = func(v reflect.Value, prefix string) {
+	cfg.Env = map[string]bool{}
+	var walk func(v reflect.Value, prefix, key string)
+	walk = func(v reflect.Value, prefix, key string) {
 		t := v.Type()
 		for i := 0; i < t.NumField(); i++ {
 			tag := t.Field(i).Tag.Get("toml")
@@ -121,13 +134,14 @@ func applyEnv(cfg *Config) {
 			name := prefix + strings.ToUpper(tag)
 			f := v.Field(i)
 			if f.Kind() == reflect.Struct {
-				walk(f, name+"_")
+				walk(f, name+"_", key+tag+".")
 				continue
 			}
 			val, ok := os.LookupEnv(name)
 			if !ok {
 				continue
 			}
+			cfg.Env[key+tag] = true
 			switch f.Kind() {
 			case reflect.String:
 				f.SetString(val)
@@ -148,7 +162,7 @@ func applyEnv(cfg *Config) {
 			}
 		}
 	}
-	walk(reflect.ValueOf(cfg).Elem(), "TORRFLIX_")
+	walk(reflect.ValueOf(cfg).Elem(), "TORRFLIX_", "")
 }
 
 func (c *Config) resolve() error {
@@ -161,12 +175,14 @@ func (c *Config) resolve() error {
 		c.DataDir = filepath.Join(dataBase(base), "torrflix")
 	}
 	if c.Torrent.DownloadsDir == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			home = "."
-		}
-		c.Torrent.DownloadsDir = filepath.Join(home, "Downloads", "TorrFlix")
+		c.Torrent.DownloadsDir = DefaultDownloadsDir()
 	}
+	if c.Torrent.CacheDir == "" {
+		c.Torrent.CacheDir = filepath.Join(c.DataDir, "plays")
+	}
+	c.DataDir = ExpandHome(c.DataDir)
+	c.Torrent.DownloadsDir = ExpandHome(c.Torrent.DownloadsDir)
+	c.Torrent.CacheDir = ExpandHome(c.Torrent.CacheDir)
 	if _, err := time.ParseDuration(c.Auth.SessionTTL); err != nil {
 		return fmt.Errorf("auth.session_ttl: %w", err)
 	}
@@ -177,6 +193,25 @@ func (c *Config) resolve() error {
 		return fmt.Errorf("torrent.download_rate_limit: %w", err)
 	}
 	return nil
+}
+
+// DefaultDownloadsDir is ~/Downloads/TorrFlix.
+func DefaultDownloadsDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		home = "."
+	}
+	return filepath.Join(home, "Downloads", "TorrFlix")
+}
+
+// ExpandHome turns a leading "~" into the user's home directory.
+func ExpandHome(p string) string {
+	if p == "~" || strings.HasPrefix(p, "~/") || strings.HasPrefix(p, `~\`) {
+		if home, err := os.UserHomeDir(); err == nil {
+			return filepath.Join(home, p[1:])
+		}
+	}
+	return p
 }
 
 func dataBase(configDir string) string {
@@ -240,47 +275,89 @@ func ParseSize(s string) (int64, error) {
 	return int64(f * mult), nil
 }
 
-// ExampleTOML is written on first run when no config file exists.
-const ExampleTOML = `# TorrFlix configuration. Every key can be overridden with TORRFLIX_<SECTION>_<KEY>
-# environment variables, e.g. TORRFLIX_TORRENT_INTERFACE=wg0.
+// Render returns c as a commented torrflix.toml. Empty values keep their documented defaults.
+func Render(c Config) []byte {
+	q := func(v string) string { b, _ := json.Marshal(v); return string(b) } // JSON strings are valid TOML basic strings
+	list := make([]string, len(c.TrustedProxies))
+	for i, p := range c.TrustedProxies {
+		list[i] = q(p)
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, `# TorrFlix configuration. Every key can be overridden with TORRFLIX_<SECTION>_<KEY>
+# environment variables, e.g. TORRFLIX_TORRENT_INTERFACE=wg0. Restart TorrFlix after editing.
 
-listen = "0.0.0.0:8080"
+listen = %s
 # Used for cast / external-player / m3u URLs, e.g. "https://flix.example.com".
 # Empty: derived from the request (X-Forwarded-* honoured only from trusted_proxies).
-public_address = ""
-trusted_proxies = ["127.0.0.1/32", "::1/128"]
-# Default: OS data dir/torrflix (database, plays cache, torrent metadata).
-data_dir = ""
+public_address = %s
+trusted_proxies = [%s]
+# Database, torrent metadata and (by default) the streaming cache. Empty: OS data dir/torrflix.
+data_dir = %s
 
 [auth]
-# true ONLY behind an authenticating reverse proxy.
-disabled = false
-session_ttl = "720h"
+# true ONLY behind an authenticating reverse proxy: anyone who can reach TorrFlix gets full access.
+disabled = %t
+session_ttl = %s
 
 [torrent]
 # Bind ALL torrent traffic to this interface (VPN kill switch), e.g. "wg0", "tun0", "utun4".
 # Traffic waits (fails closed) while the interface is down. Empty = default routing.
-interface = ""
-# Default: ~/Downloads/TorrFlix
-downloads_dir = ""
-plays_cache_max = "20GiB"
-max_connections = 200
-download_rate_limit = ""
-dht = true
-pex = true
+interface = %s
+# Finished downloads. Empty: ~/Downloads/TorrFlix
+downloads_dir = %s
+# Streaming cache: what you watch without downloading, evicted oldest first above plays_cache_max.
+# Empty: <data_dir>/plays
+cache_dir = %s
+plays_cache_max = %s
+max_connections = %d
+# Empty or "0": unlimited, e.g. "5MiB" (per second).
+download_rate_limit = %s
+dht = %t
+pex = %t
 
 [ffmpeg]
 # Empty: look up "ffmpeg" on PATH; remux feature disabled if not found.
-path = ""
-`
-
-// WriteExample writes the example config to path if it does not exist.
-func WriteExample(path string) error {
-	if _, err := os.Stat(path); err == nil {
-		return nil
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(path, []byte(ExampleTOML), 0o644)
+path = %s
+`, q(c.Listen), q(c.PublicAddress), strings.Join(list, ", "), q(c.DataDir),
+		c.Auth.Disabled, q(c.Auth.SessionTTL),
+		q(c.Torrent.Interface), q(c.Torrent.DownloadsDir), q(c.Torrent.CacheDir), q(c.Torrent.PlaysCacheMax),
+		c.Torrent.MaxConnections, q(c.Torrent.DownloadRateLimit), c.Torrent.DHT, c.Torrent.PEX,
+		q(c.FFmpeg.Path))
+	return []byte(b.String())
 }
+
+// Staged is a config file written next to its destination, not yet in place.
+type Staged struct{ tmp, path string }
+
+// Stage writes data to a temporary file beside path (creating the directory), so a later
+// Commit is a rename that can't fail halfway.
+func Stage(path string, data []byte) (*Staged, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, err
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), ".torrflix-*.toml")
+	if err != nil {
+		return nil, err
+	}
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Chmod(f.Name(), 0o644)
+	}
+	if err != nil {
+		os.Remove(f.Name())
+		return nil, err
+	}
+	return &Staged{tmp: f.Name(), path: path}, nil
+}
+
+// Commit moves the staged file into place.
+func (s *Staged) Commit() error { return os.Rename(s.tmp, s.path) }
+
+// Abort removes the staged file.
+func (s *Staged) Abort() { os.Remove(s.tmp) }

@@ -11,6 +11,7 @@ import (
 type Health struct {
 	OK      bool   `json:"ok"`
 	Version string `json:"version"`
+	BootID  string `json:"bootId" doc:"Changes every time the server (re)starts."`
 }
 
 type InterfaceInfo struct {
@@ -29,6 +30,7 @@ type SystemInfo struct {
 	PublicAddress    string         `json:"publicAddress"`
 	TorrentInterface *InterfaceInfo `json:"torrentInterface"`
 	DownloadsDir     string         `json:"downloadsDir"`
+	CacheDir         string         `json:"cacheDir"`
 	PlaysCacheMax    int64          `json:"playsCacheMax"`
 	PlaysCacheUsed   int64          `json:"playsCacheUsed"`
 	FFmpeg           FFmpegInfo     `json:"ffmpeg"`
@@ -40,6 +42,66 @@ type SystemInfo struct {
 type SetupStatus struct {
 	NeedsSetup   bool `json:"needsSetup"`
 	AuthDisabled bool `json:"authDisabled"`
+	// NeedsAccount: no admin account exists yet (and sign-in is enabled).
+	NeedsAccount bool `json:"needsAccount"`
+	// Config is set on first run, when no config file exists: setup also chooses these and writes it.
+	Config *SetupConfig `json:"config,omitempty"`
+}
+
+// SetupConfig holds the current (default) values first-run setup offers.
+type SetupConfig struct {
+	Path         string `json:"path" doc:"Where the config file will be written."`
+	AuthDisabled bool   `json:"authDisabled"`
+	Interface    string `json:"interface"`
+	DownloadsDir string `json:"downloadsDir"`
+	CacheDir     string `json:"cacheDir"`
+	CacheMax     string `json:"cacheMax" doc:"Streaming cache size, e.g. \"20GiB\"."`
+	// Locked lists the fields set by environment variables (they win over the file): authDisabled,
+	// interface, downloadsDir, cacheDir, cacheMax.
+	Locked []string `json:"locked"`
+}
+
+// SetupConfigInput is what first-run setup writes to the config file. Fields locked by
+// environment variables may be omitted.
+type SetupConfigInput struct {
+	AuthDisabled bool   `json:"authDisabled,omitempty" doc:"No sign-in at all: only behind an authenticating reverse proxy."`
+	Interface    string `json:"interface,omitempty" maxLength:"64" doc:"Bind torrent traffic to this interface (VPN kill switch). Empty: default routing."`
+	DownloadsDir string `json:"downloadsDir,omitempty" maxLength:"1024"`
+	CacheDir     string `json:"cacheDir,omitempty" maxLength:"1024"`
+	CacheMax     string `json:"cacheMax,omitempty" maxLength:"16"`
+}
+
+// NetInterface is a network interface torrent traffic can be bound to.
+type NetInterface struct {
+	Name      string   `json:"name"`
+	Addresses []string `json:"addresses"`
+	Up        bool     `json:"up" doc:"Up with a usable address."`
+	VPN       bool     `json:"vpn" doc:"The name looks like a VPN tunnel."`
+}
+
+type NetInterfaces struct {
+	Interfaces []NetInterface `json:"interfaces"`
+}
+
+type DirCheckInput struct {
+	Path string `json:"path" maxLength:"1024"`
+}
+
+// DirCheck describes a folder setup would use (it is created if missing).
+type DirCheck struct {
+	Path      string `json:"path" doc:"Absolute, cleaned path."`
+	Exists    bool   `json:"exists"`
+	Writable  bool   `json:"writable"`
+	FreeBytes int64  `json:"freeBytes" doc:"Free space on its volume, -1 if unknown."`
+	Problem   string `json:"problem,omitempty"`
+}
+
+// SetupResult is returned by complete-setup.
+type SetupResult struct {
+	// User is the signed-in admin (absent when sign-in was turned off).
+	User *User `json:"user,omitempty"`
+	// Restarting: the server restarts to apply the new config; wait until /api/health reports a new bootId.
+	Restarting bool `json:"restarting"`
 }
 
 type Credentials struct {
@@ -49,9 +111,11 @@ type Credentials struct {
 
 // SetupInput is the body of complete-setup.
 type SetupInput struct {
-	Username    string  `json:"username" minLength:"1" maxLength:"64"`
-	Password    string  `json:"password" minLength:"1" maxLength:"256"`
+	Username    string  `json:"username,omitempty" maxLength:"64" doc:"Required unless sign-in is disabled."`
+	Password    string  `json:"password,omitempty" maxLength:"256"`
 	ProfileName *string `json:"profileName,omitempty" maxLength:"24" doc:"Name of the owner profile (defaults to the username)."`
+	// Config is required on first run (see SetupStatus.config) and ignored otherwise.
+	Config *SetupConfigInput `json:"config,omitempty"`
 }
 
 type User struct {

@@ -41,6 +41,11 @@ type Config struct {
 	MetadataTimeout time.Duration
 	// IdlePlayTimeout drops play torrents nobody reads (default 10 minutes).
 	IdlePlayTimeout time.Duration
+	// CacheDir holds streamed (not downloaded) torrents. Default: <DataDir>/plays.
+	CacheDir string
+	// Hold keeps the torrent client off and creates no download folders: the first-run
+	// setup hasn't chosen them (or the VPN interface) yet.
+	Hold bool
 	// ListenHost pins the client's sockets to one address when no interface is bound (tests
 	// use 127.0.0.1). Empty means all interfaces.
 	ListenHost string
@@ -91,7 +96,12 @@ func New(cfg Config, db *ent.Client, bus *events.Broker, binder *netbind.Binder,
 	return &Engine{cfg: cfg, db: db, bus: bus, binder: binder, log: log, handles: map[int]*handle{}}
 }
 
-func (e *Engine) playsDir() string      { return filepath.Join(e.cfg.DataDir, "plays") }
+func (e *Engine) playsDir() string {
+	if e.cfg.CacheDir != "" {
+		return e.cfg.CacheDir
+	}
+	return filepath.Join(e.cfg.DataDir, "plays")
+}
 func (e *Engine) metaDir() string       { return filepath.Join(e.cfg.DataDir, "torrents") }
 func (e *Engine) completionDir() string { return filepath.Join(e.cfg.DataDir, "completion") }
 
@@ -99,7 +109,11 @@ func (e *Engine) completionDir() string { return filepath.Join(e.cfg.DataDir, "c
 // re-adds unfinished downloads.
 func (e *Engine) Start(ctx context.Context) error {
 	e.ctx, e.cancel = context.WithCancel(context.WithoutCancel(ctx))
-	for _, d := range []string{e.playsDir(), e.metaDir(), e.completionDir(), e.cfg.DownloadsDir} {
+	dirs := []string{e.metaDir(), e.completionDir()}
+	if !e.cfg.Hold {
+		dirs = append(dirs, e.playsDir(), e.cfg.DownloadsDir)
+	}
+	for _, d := range dirs {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			return err
 		}
@@ -110,7 +124,10 @@ func (e *Engine) Start(ctx context.Context) error {
 	}
 	e.completion = pc
 
-	if e.binder != nil {
+	if e.cfg.Hold {
+		e.suspended = true
+		e.log.Info("torrent client waits for first-run setup")
+	} else if e.binder != nil {
 		e.binder.Install()
 		if st := e.binder.Status(); !st.Up {
 			e.suspended = true
@@ -322,7 +339,7 @@ func (e *Engine) Suspend() {
 // ResumeClient recreates the client after the interface came back and re-adds waiting torrents.
 func (e *Engine) ResumeClient() error {
 	e.mu.Lock()
-	if !e.suspended || e.closed {
+	if !e.suspended || e.closed || e.cfg.Hold {
 		e.mu.Unlock()
 		return nil
 	}

@@ -1,16 +1,16 @@
 # TorrFlix configuration. Every key can be overridden with TORRFLIX_<SECTION>_<KEY>
-# environment variables, e.g. TORRFLIX_TORRENT_INTERFACE=wg0.
+# environment variables, e.g. TORRFLIX_TORRENT_INTERFACE=wg0. Restart TorrFlix after editing.
 
 listen = "0.0.0.0:8080"
 # Used for cast / external-player / m3u URLs, e.g. "https://flix.example.com".
 # Empty: derived from the request (X-Forwarded-* honoured only from trusted_proxies).
 public_address = ""
 trusted_proxies = ["127.0.0.1/32", "::1/128"]
-# Default: OS data dir/torrflix (database, plays cache, torrent metadata).
+# Database, torrent metadata and (by default) the streaming cache. Empty: OS data dir/torrflix.
 data_dir = ""
 
 [auth]
-# true ONLY behind an authenticating reverse proxy.
+# true ONLY behind an authenticating reverse proxy: anyone who can reach TorrFlix gets full access.
 disabled = false
 session_ttl = "720h"
 
@@ -18,10 +18,14 @@ session_ttl = "720h"
 # Bind ALL torrent traffic to this interface (VPN kill switch), e.g. "wg0", "tun0", "utun4".
 # Traffic waits (fails closed) while the interface is down. Empty = default routing.
 interface = ""
-# Default: ~/Downloads/TorrFlix
+# Finished downloads. Empty: ~/Downloads/TorrFlix
 downloads_dir = ""
+# Streaming cache: what you watch without downloading, evicted oldest first above plays_cache_max.
+# Empty: <data_dir>/plays
+cache_dir = ""
 plays_cache_max = "20GiB"
 max_connections = 200
+# Empty or "0": unlimited, e.g. "5MiB" (per second).
 download_rate_limit = ""
 dht = true
 pex = true

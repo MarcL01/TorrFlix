@@ -11,6 +11,7 @@ import type { InterfaceInfo } from './interfaceInfo';
 
 export interface SystemInfo {
   authDisabled: boolean;
+  cacheDir: string;
   downloadsDir: string;
   ffmpeg: FFmpegInfo;
   playsCacheMax: number;

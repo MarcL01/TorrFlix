@@ -8,6 +8,8 @@
  */
 
 export interface Health {
+  /** Changes every time the server (re)starts. */
+  bootId: string;
   ok: boolean;
   version: string;
 }

@@ -351,7 +351,10 @@ function ServerPanel() {
           <code>{s.downloadsDir}</code>
         </Row>
         <Row k="Streaming cache">
-          {bytes(s.playsCacheUsed)} used of {bytes(s.playsCacheMax)}
+          <code>{s.cacheDir}</code>
+          <span className="block text-white/60">
+            {bytes(s.playsCacheUsed)} used of {bytes(s.playsCacheMax)}
+          </span>
         </Row>
         <Row k="ffmpeg">
           {s.ffmpeg.available ? `Available (${s.ffmpeg.version ?? 'unknown version'}) — MKV/HEVC/DTS remuxed for the browser` : 'Not found — unsupported formats open in an external player'}
@@ -466,12 +469,12 @@ function ProfilesPanel() {
 
 type Tab = 'prowlarr' | 'metadata' | 'profiles' | 'server' | 'account'
 
-const TABS: { id: Tab; label: string; short: string; ownerOnly?: boolean }[] = [
-  { id: 'prowlarr', label: 'Prowlarr & Indexers', short: 'Prowlarr', ownerOnly: true },
-  { id: 'metadata', label: 'Metadata', short: 'Metadata', ownerOnly: true },
-  { id: 'profiles', label: 'Profiles', short: 'Profiles' },
-  { id: 'server', label: 'Server', short: 'Server' },
-  { id: 'account', label: 'Account', short: 'Account' },
+const TABS: { id: Tab; label: string; ownerOnly?: boolean }[] = [
+  { id: 'prowlarr', label: 'Search', ownerOnly: true },
+  { id: 'metadata', label: 'Metadata', ownerOnly: true },
+  { id: 'profiles', label: 'Profiles' },
+  { id: 'server', label: 'Server' },
+  { id: 'account', label: 'Account' },
 ]
 
 export default function SettingsPage() {
@@ -487,10 +490,9 @@ export default function SettingsPage() {
       <Tabs selectedKey={tab} onSelectionChange={(k) => setParams({ tab: String(k) }, { replace: true })}>
         <Tabs.ListContainer>
           <Tabs.List aria-label="Settings sections">
-            {tabs.map(({ id: k, label: l, short }) => (
-              <Tabs.Tab key={k} id={k}>
-                <span className="hidden sm:inline">{l}</span>
-                <span className="sm:hidden">{short}</span>
+            {tabs.map(({ id: k, label }) => (
+              <Tabs.Tab key={k} id={k} className="whitespace-nowrap">
+                {label}
                 <Tabs.Indicator />
               </Tabs.Tab>
             ))}

@@ -50,7 +50,7 @@ export function ProwlarrCta({ className }: { className?: string }) {
     >
       {isOwner
         ? 'TorrFlix searches exclusively through Prowlarr. Enter its URL and API key once — every indexer is picked up automatically.'
-        : 'TorrFlix searches through Prowlarr, which isn’t connected yet. Ask the owner profile to set it up in Settings.'}
+        : 'TorrFlix searches through Prowlarr, which isn’t connected yet. Ask the owner profile to set it up in Settings → Search.'}
     </EmptyState>
   )
 }

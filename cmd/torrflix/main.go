@@ -4,12 +4,12 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"runtime/debug"
 	"strings"
 	"syscall"
@@ -108,30 +108,32 @@ func serve(args []string) int {
 	log := newLogger()
 	slog.SetDefault(log)
 
-	cfg, err := config.Load(*cfgPath)
-	if err != nil {
+	// Validate the config up front so a broken file fails fast, also under a service manager.
+	if _, err := config.Load(*cfgPath); err != nil {
 		log.Error("config", "err", err)
 		return 1
 	}
-	if cfg.Path == "" {
-		// First run: write an example config next to the OS config dir.
-		if d, err := os.UserConfigDir(); err == nil {
-			p := filepath.Join(d, "torrflix", "torrflix.toml")
-			if err := config.WriteExample(p); err == nil {
-				log.Info("no config found; wrote an example", "path", p)
+	run := func(ctx context.Context) error {
+		for {
+			cfg, err := config.Load(*cfgPath)
+			if err != nil {
+				return err
+			}
+			if cfg.Path != "" {
+				log.Info("config loaded", "path", cfg.Path)
+			} else {
+				log.Info("no config file yet; first-run setup will create it", "path", cfg.NewPath)
+			}
+			a, err := app.New(ctx, cfg, getVersion(), web.Dist(), log)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintln(os.Stderr, a.Banner())
+			err = a.Serve(ctx)
+			if !errors.Is(err, app.ErrRestart) {
+				return err
 			}
 		}
-	} else {
-		log.Info("config loaded", "path", cfg.Path)
-	}
-
-	run := func(ctx context.Context) error {
-		a, err := app.New(ctx, cfg, getVersion(), web.Dist(), log)
-		if err != nil {
-			return err
-		}
-		fmt.Fprintln(os.Stderr, a.Banner())
-		return a.Serve(ctx)
 	}
 	if ran, err := service.RunAsService(run); ran || err != nil {
 		if err != nil {
