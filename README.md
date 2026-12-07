@@ -250,7 +250,7 @@ environment variable `TORRFLIX_<SECTION>_<KEY>` (e.g. `TORRFLIX_TORRENT_INTERFAC
 | `auth.session_ttl` | `720h` | Session lifetime |
 | `torrent.interface` | empty | Bind **all** torrent traffic to this interface (VPN kill switch) |
 | `torrent.downloads_dir` | `~/Downloads/TorrFlix` | Where downloads live |
-| `torrent.cache_dir` | `<data_dir>/plays` | Streaming cache: what you watch without downloading, plus video already converted for the browser (`.converted`, so seeking back and rewatching skip ffmpeg) |
+| `torrent.cache_dir` | `<data_dir>/plays` | Streaming cache: what you watch without downloading, plus video converted for the browser (`.converted`): once a title starts, the whole file is converted into it as fast as the torrent delivers, so seeking and rewatching are served from disk |
 | `torrent.plays_cache_max` | `20GiB` | Size cap for the streaming cache (oldest evicted first); converted video gets a quarter of it on top (at least 1 GiB), least recently watched dropped first |
 | `torrent.max_connections` | `200` | Peer connections per torrent |
 | `torrent.download_rate_limit` | empty | e.g. `10MiB` (per second); empty = unlimited |

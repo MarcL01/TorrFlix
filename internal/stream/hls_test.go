@@ -515,3 +515,69 @@ func TestPruneConvertedDropsLeastRecentlyUsed(t *testing.T) {
 		t.Error("empty torrent folder kept")
 	}
 }
+
+func waitFile(t *testing.T, path string) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(path); err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s never written", filepath.Base(path))
+		}
+	}
+}
+
+func TestHLSDiskCacheFillsTheWholeFileAndSkipsWhatIsThere(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "ih", "0-h264")
+	// 600 s: 100 segments. One request at the start converts all of them into
+	// the cache, not just the few ahead of the player.
+	s, launches := newFakeSession(t, 600)
+	s.useDisk(dir)
+	if _, err := s.segment(context.Background(), 0); err != nil {
+		t.Fatal(err)
+	}
+	waitFile(t, filepath.Join(dir, "99.m4s"))
+	if got := launches.list(); !slices.Equal(got, []int{0}) {
+		t.Fatalf("ffmpeg runs %v; want one from 0", got)
+	}
+	s.stop()
+
+	// Another session finds 0..39 missing and 40..99 cached: it converts
+	// 0..39 and stops at the cached rest instead of converting it again.
+	for n := 0; n < 40; n++ {
+		_ = os.Remove(filepath.Join(dir, strconv.Itoa(n)+".m4s"))
+	}
+	again, launches2 := newFakeSession(t, 600)
+	again.useDisk(dir)
+	if _, err := again.segment(context.Background(), 0); err != nil {
+		t.Fatal(err)
+	}
+	waitFile(t, filepath.Join(dir, "39.m4s"))
+	time.Sleep(100 * time.Millisecond)
+	again.mu.Lock()
+	done := again.prod.done
+	again.mu.Unlock()
+	if !done {
+		t.Fatal("ffmpeg kept converting segments already in the cache")
+	}
+	if got := launches2.list(); !slices.Equal(got, []int{0}) {
+		t.Fatalf("ffmpeg runs %v; want one from 0", got)
+	}
+
+	// With a hole in the middle, the run jumps from the first cached segment
+	// to the next missing one.
+	for _, n := range []int{50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60} {
+		_ = os.Remove(filepath.Join(dir, strconv.Itoa(n)+".m4s"))
+	}
+	third, launches3 := newFakeSession(t, 600)
+	third.useDisk(dir)
+	if _, err := third.segment(context.Background(), 45); err != nil {
+		t.Fatal(err)
+	}
+	waitFile(t, filepath.Join(dir, "60.m4s"))
+	// 45 comes from the cache, and ffmpeg starts on the hole right after it.
+	if got := launches3.list(); !slices.Equal(got, []int{50}) {
+		t.Fatalf("ffmpeg runs %v; want one from 50, the hole", got)
+	}
+}

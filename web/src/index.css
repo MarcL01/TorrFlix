@@ -176,3 +176,10 @@ media-controller {
 @media (prefers-reduced-motion: reduce) {
   .marquee-track { animation: none; }
 }
+
+/* Every buffered stretch of the seek bar, not only the one under the playhead
+   (the player sets --tf-buffered; see Watch.tsx). */
+media-time-range::part(buffered) {
+  width: 100%;
+  background: var(--tf-buffered, none);
+}

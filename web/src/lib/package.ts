@@ -61,7 +61,9 @@ export function attachHlsJs(el: HTMLVideoElement, url: string, onError: (e: unkn
         errorRetry: { maxNumRetry: 3, retryDelayMs: 1000, maxRetryDelayMs: 8000 },
       }
       const hls = new Hls({
-        maxBufferLength: 60,
+        // Converted video comes from the server's cache: keep more of it ready.
+        maxBufferLength: opts.converted ? 180 : 60,
+        maxMaxBufferLength: opts.converted ? 300 : 600,
         backBufferLength: opts.converted ? 120 : 30,
         startPosition: opts.startPosition && opts.startPosition > 0 ? opts.startPosition : -1,
         ...(opts.converted ? { fragLoadPolicy: { default: slow } } : {}),

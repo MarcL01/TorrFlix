@@ -240,9 +240,12 @@ func (e *Engine) evict(ctx context.Context) {
 	if err != nil {
 		return
 	}
+	// Measured on disk: what the torrents actually take.
 	var used int64
+	size := make(map[int]int64, len(rows))
 	for _, r := range rows {
-		used += r.BytesCompleted
+		size[r.ID] = diskUsage(r.SaveDir)
+		used += size[r.ID]
 	}
 	if used <= max {
 		return
@@ -265,7 +268,7 @@ func (e *Engine) evict(ctx context.Context) {
 		removeAllRetry(r.SaveDir)
 		e.clearCompletion(r.InfoHash)
 		e.dropConverted(r.InfoHash)
-		used -= r.BytesCompleted
+		used -= size[r.ID]
 		_ = e.set(r.ID, func(t *store.Torrent) {
 			t.Status, t.BytesCompleted = store.StatusRemoved, 0
 			for i := range t.Files {

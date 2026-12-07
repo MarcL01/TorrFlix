@@ -36,9 +36,11 @@ import (
 
 const (
 	hlsTarget = 6.0              // seconds per segment (cut on the keyframe nearest to it when copying)
-	hlsAhead  = 8                // segments ffmpeg may run ahead of the newest request
-	hlsKeep   = 3                // segments kept behind it
-	hlsIdle   = 2 * time.Minute  // sessions idle this long are stopped
+	hlsAhead  = 8                // segments ffmpeg may run ahead of the newest request (no disk cache)
+	hlsKeep   = 3                // segments kept in memory behind it
+	hlsIdle   = 2 * time.Minute  // sessions idle this long are stopped…
+	hlsFinish = 30 * time.Minute // …unless they are still copying the file into the cache
+	hlsLook   = 100              // segments looked ahead for a hole to fill while serving from the cache
 	hlsWait   = 90 * time.Second // longest a request waits for its segment
 	hlsMax    = 6                // concurrent sessions
 )
@@ -140,7 +142,8 @@ type hlsSession struct {
 	ffmpeg   string                                          // ffmpeg binary
 	launch   func(ctx context.Context, p *hlsProducer) error // runs a producer (replaced in tests)
 	onFailed func(err error, stderr string)
-	dir      string // on-disk segment cache ("" = none)
+	dir      string       // on-disk segment cache ("" = none)
+	unsaved  map[int]bool // segments still being written to dir (kept in memory until then)
 
 	mu      sync.Mutex
 	changed chan struct{}
@@ -153,7 +156,7 @@ type hlsSession struct {
 }
 
 func newHLSSession(key hlsKey, info ProbeInfo) *hlsSession {
-	s := &hlsSession{key: key, info: info, changed: make(chan struct{}), segs: map[int][]byte{}, lastUse: time.Now()}
+	s := &hlsSession{key: key, info: info, changed: make(chan struct{}), segs: map[int][]byte{}, unsaved: map[int]bool{}, lastUse: time.Now()}
 	s.bounds = hlsPlan(info.Duration, info.Keyframes, key.mode != VideoH264)
 	s.launch = s.runFFmpeg
 	return s
@@ -193,32 +196,56 @@ func (s *hlsSession) fromDisk(n int) ([]byte, bool) {
 	return b, err == nil && len(b) > 0
 }
 
+// onDisk reports whether segment n is in the disk cache.
+func (s *hlsSession) onDisk(n int) bool {
+	if s.dir == "" {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(s.dir, s.diskName(n)))
+	return err == nil
+}
+
+// writeSegment stores a segment file atomically (never half written).
+func writeSegment(dir, name string, b []byte) {
+	final := filepath.Join(dir, name)
+	if _, err := os.Stat(final); err == nil {
+		return
+	}
+	tmp := final + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		_ = os.Remove(tmp)
+		return
+	}
+	if err := os.Rename(tmp, final); err != nil {
+		_ = os.Remove(tmp)
+	}
+}
+
 // toDisk writes a finished segment (-1: init) to the disk cache in the background.
 func (s *hlsSession) toDisk(n int, b []byte) {
 	if s.dir == "" {
 		return
 	}
 	dir, name := s.dir, s.diskName(n)
-	go func() {
-		final := filepath.Join(dir, name)
-		if _, err := os.Stat(final); err == nil {
-			return
-		}
-		tmp := final + ".tmp"
-		if err := os.WriteFile(tmp, b, 0o644); err != nil {
-			_ = os.Remove(tmp)
-			return
-		}
-		if err := os.Rename(tmp, final); err != nil {
-			_ = os.Remove(tmp)
-		}
-	}()
+	go writeSegment(dir, name, b)
 }
 
-// keep files a finished segment. Call with mu held.
+// keep files a finished segment: in memory, and in the disk cache, where it
+// stays in memory until written. Call with mu held.
 func (s *hlsSession) keep(n int, b []byte) {
 	s.segs[n] = b
-	s.toDisk(n, b)
+	if s.dir == "" {
+		return
+	}
+	s.unsaved[n] = true
+	dir, name := s.dir, s.diskName(n)
+	go func() {
+		writeSegment(dir, name, b)
+		s.mu.Lock()
+		delete(s.unsaved, n)
+		s.evict()
+		s.mu.Unlock()
+	}()
 }
 
 // broadcast wakes everyone waiting for a change. Call with mu held.
@@ -305,14 +332,25 @@ func (s *hlsSession) segment(ctx context.Context, n int) ([]byte, error) {
 	s.evict()
 	s.broadcast() // let a paused producer continue
 	b, ok := s.segs[n]
+	if ok {
+		s.fillAfter(n)
+	}
 	s.mu.Unlock()
 	if ok {
 		return b, nil
 	}
 	if b, ok := s.fromDisk(n); ok {
+		s.mu.Lock()
+		s.fillAfter(n)
+		s.mu.Unlock()
 		return b, nil // converted before: no ffmpeg needed
 	}
-	return s.await(ctx, n, func() ([]byte, bool) { b, ok := s.segs[n]; return b, ok })
+	return s.await(ctx, n, func() ([]byte, bool) {
+		if b, ok := s.segs[n]; ok {
+			return b, true
+		}
+		return s.fromDisk(n) // made, and already moved out of memory
+	})
 }
 
 func (s *hlsSession) initSegment(ctx context.Context) ([]byte, error) {
@@ -326,10 +364,29 @@ func (s *hlsSession) initSegment(ctx context.Context) ([]byte, error) {
 	return s.await(ctx, s.want, func() ([]byte, bool) { return s.init, s.init != nil })
 }
 
+// fillAfter keeps the cache filling while the player is served from it: with
+// ffmpeg idle, it starts at the first segment missing after n, so playback
+// doesn't run into the hole. Call with mu held.
+func (s *hlsSession) fillAfter(n int) {
+	if s.dir == "" || (s.prod != nil && !s.prod.done) {
+		return
+	}
+	for m := n + 1; m < len(s.bounds) && m <= n+hlsLook; m++ {
+		if _, ok := s.segs[m]; ok || s.onDisk(m) {
+			continue
+		}
+		if s.prod != nil && s.prod.err != nil && s.prod.from == m {
+			return // that failed already; the player's own request will retry
+		}
+		s.start(m)
+		return
+	}
+}
+
 // evict drops segments far from the newest request. Call with mu held.
 func (s *hlsSession) evict() {
 	for n := range s.segs {
-		if n < s.want-hlsKeep || n > s.want+hlsAhead+2 {
+		if (n < s.want-hlsKeep || n > s.want+hlsAhead+2) && !s.unsaved[n] {
 			delete(s.segs, n)
 		}
 	}
@@ -440,9 +497,29 @@ func (s *hlsSession) add(ctx context.Context, p *hlsProducer, seg int, frag []by
 			s.broadcast()
 		}
 		p.cur, p.next, p.buf = seg, seg, nil
+		// Reached what an earlier run already converted: carry on after it
+		// instead of converting it again.
+		if s.onDisk(seg) {
+			m := seg
+			for m < len(s.bounds) && s.onDisk(m) {
+				m++
+			}
+			if m >= len(s.bounds) {
+				p.cancel() // the rest of the file is cached
+				return context.Canceled
+			}
+			if m-seg >= 2 {
+				s.start(m)
+				return context.Canceled
+			}
+		}
 	}
 	p.buf = append(p.buf, frag...)
-	for s.prod == p && p.next > s.want+hlsAhead {
+	// Without a disk cache, ffmpeg waits when it is far enough ahead of the
+	// player (memory). With one, it converts the whole file into the cache as
+	// fast as the torrent delivers, so the player finds segments ready and
+	// seeking around is served from disk.
+	for s.prod == p && s.dir == "" && p.next > s.want+hlsAhead {
 		ch := s.changed
 		s.mu.Unlock()
 		select {
@@ -587,7 +664,11 @@ func (h *Handler) reapHLS() {
 		active := map[string]bool{}
 		for k, s := range h.hls.m {
 			s.mu.Lock()
-			idle := time.Since(s.lastUse) > hlsIdle
+			since := time.Since(s.lastUse)
+			// Copying into the cache is cheap: let it finish the file (for a
+			// while) after the player went away. Converting to H.264 isn't.
+			copying := s.dir != "" && s.key.mode != VideoH264 && s.prod != nil && !s.prod.done
+			idle := since > hlsIdle && !(copying && since < hlsFinish)
 			s.mu.Unlock()
 			if idle {
 				s.stop()

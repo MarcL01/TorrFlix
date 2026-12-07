@@ -300,6 +300,38 @@ export default function WatchPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p, clocked, remux, torrentId, fileIndex])
 
+  // The seek bar shows every buffered stretch, not only the one under the
+  // playhead (all media-chrome draws), so what loaded ahead stays visible after
+  // jumping back. index.css paints --tf-buffered over the whole track.
+  useEffect(() => {
+    const v = videoRef.current
+    const bar = v?.closest('media-controller')?.querySelector<HTMLElement>('media-time-range')
+    if (!v || !bar || !p) return
+    let queued = false
+    const draw = () => {
+      queued = false
+      const d = p.durationSec || v.duration
+      if (!d || !Number.isFinite(d)) return
+      const b = v.buffered
+      const stops: string[] = []
+      for (let i = 0; i < b.length; i++) {
+        const from = ((b.start(i) / d) * 100).toFixed(2)
+        const to = ((Math.min(b.end(i), d) / d) * 100).toFixed(2)
+        stops.push(`transparent ${from}%, var(--media-time-range-buffered-color) ${from}% ${to}%, transparent ${to}%`)
+      }
+      bar.style.setProperty('--tf-buffered', stops.length ? `linear-gradient(to right, ${stops.join(', ')})` : 'none')
+    }
+    const later = () => {
+      if (queued) return
+      queued = true
+      requestAnimationFrame(draw)
+    }
+    const events = ['progress', 'timeupdate', 'seeking', 'durationchange', 'emptied']
+    events.forEach((e) => v.addEventListener(e, later))
+    draw()
+    return () => events.forEach((e) => v.removeEventListener(e, later))
+  }, [p])
+
   if (pb.error) return <ErrorState className="pt-40" error={pb.error} onRetry={() => pb.refetch()} />
 
   const t = torrent.data

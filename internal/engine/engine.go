@@ -77,6 +77,7 @@ type Engine struct {
 	wg     sync.WaitGroup
 
 	uploaded atomic.Int64 // bytes written to peers across the engine's lifetime (always 0)
+	cacheUse usageCache
 }
 
 // New builds an engine; call Start to bring it up.
@@ -443,19 +444,10 @@ func (e *Engine) emitUpdated(ctx context.Context, id int) {
 	}
 }
 
-// PlaysCacheUsed returns bytes on disk used by play torrents (best effort from the DB).
+// PlaysCacheUsed is what the streaming cache takes on disk: the data of what
+// was watched and the video converted for the browser.
 func (e *Engine) PlaysCacheUsed(ctx context.Context) int64 {
-	rows, err := e.db.Torrents.All()
-	if err != nil {
-		return 0
-	}
-	var n int64
-	for _, r := range rows {
-		if r.Mode == "play" && r.Status != "removed" {
-			n += r.BytesCompleted
-		}
-	}
-	return n
+	return e.cacheUse.get(e.playsDir(), 10*time.Second)
 }
 
 var _ = strings.TrimSpace
