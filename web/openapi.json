@@ -726,6 +726,11 @@
           "castUrl": {
             "type": "string"
           },
+          "durationSec": {
+            "description": "from ffprobe; the remux stream itself carries no duration",
+            "format": "double",
+            "type": "number"
+          },
           "m3uUrl": {
             "type": "string"
           },
@@ -736,6 +741,7 @@
             "type": "string"
           },
           "remuxUrl": {
+            "description": "ffmpeg remux; add v=copy|hvc1|h264 and t=\u003cseconds\u003e to start elsewhere",
             "type": "string"
           },
           "resumeAt": {
@@ -752,6 +758,14 @@
             "type": "array"
           },
           "title": {
+            "type": "string"
+          },
+          "videoBitDepth": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "videoCodec": {
+            "description": "ffprobe codec name, e.g. h264, hevc, av1",
             "type": "string"
           }
         },
@@ -1755,12 +1769,18 @@
             "format": "double",
             "type": "number"
           },
+          "size": {
+            "description": "Total bytes of the selected files; can change when the selection does.",
+            "format": "int64",
+            "type": "integer"
+          },
           "status": {
             "type": "string"
           }
         },
         "required": [
           "id",
+          "size",
           "bytesCompleted",
           "progress",
           "downRate",

@@ -19,30 +19,40 @@ import {
   MediaTimeRange,
   MediaVolumeRange,
 } from 'media-chrome/react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { Artwork } from '@/components/Artwork'
 import { ErrorState } from '@/components/States'
 import { usePlayback, useSaveProgress, useTorrent } from '@/data/hooks'
 import type { Playback } from '@/data/types'
 import { cn, pct, speed } from '@/lib/format'
+import { attachRemuxClock, remuxSrc, videoMode } from '@/lib/remux'
 import { Marquee } from '@/components/Marquee'
 
 const abs = (u: string) => new URL(u, window.location.origin).toString()
 
-/** External players reachable from the *client's* device — they can also cast to DLNA TVs. */
+/**
+ * External players reachable from the *client's* device — they can also cast to DLNA TVs.
+ *
+ * No `vlc://http://…` links: browsers parse "http" in there as the host and drop the
+ * empty port, so VLC receives "http//…" and can't open it. Desktop VLC doesn't
+ * register vlc:// anyway, so desktops get the .m3u playlist (VLC opens those);
+ * iOS uses VLC's x-callback link, which carries the stream URL percent-encoded.
+ */
 function externalPlayers(p: Playback) {
   const url = abs(p.castUrl)
   const enc = encodeURIComponent(url)
   const ua = navigator.userAgent
   const isAndroid = /Android/i.test(ua)
-  const isApple = /Mac|iPhone|iPad/i.test(ua)
+  const isIOS = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1)
+  const isMac = /Macintosh/i.test(ua) && !isIOS
+  const desktop = !isAndroid && !isIOS
   return [
-    isAndroid && { id: 'vlc-android', label: 'VLC (Android)', href: `intent:${url}#Intent;package=org.videolan.vlc;type=video/*;end` },
-    !isAndroid && { id: 'vlc', label: 'VLC', href: `vlc://${url}` },
-    isApple && { id: 'infuse', label: 'Infuse', href: `infuse://x-callback-url/play?url=${enc}` },
-    isApple && /Mac/i.test(ua) && { id: 'iina', label: 'IINA', href: `iina://weblink?url=${enc}` },
-    { id: 'm3u', label: 'Download playlist (.m3u)', href: abs(p.m3uUrl) },
+    isAndroid && { id: 'vlc-android', label: 'VLC', href: `intent:${url}#Intent;package=org.videolan.vlc;type=video/*;end` },
+    isIOS && { id: 'vlc-ios', label: 'VLC', href: `vlc-x-callback://x-callback-url/stream?url=${enc}` },
+    (isIOS || isMac) && { id: 'infuse', label: 'Infuse', href: `infuse://x-callback-url/play?url=${enc}` },
+    isMac && { id: 'iina', label: 'IINA', href: `iina://weblink?url=${enc}` },
+    { id: 'm3u', label: desktop ? 'VLC (opens a .m3u playlist)' : 'Download playlist (.m3u)', href: abs(p.m3uUrl) },
   ].filter(Boolean) as { id: string; label: string; href: string }[]
 }
 
@@ -119,7 +129,40 @@ export default function WatchPage() {
   const lastSave = useRef(0)
 
   const p = pb.data
-  const src = p ? (p.browserPlayable ? p.streamUrl : p.remuxUrl) : undefined
+  // Files the browser can't play go through the ffmpeg remux. When the server
+  // knows the duration, the player shows the whole timeline and seeks by
+  // restarting the remux at `start` (see attachRemuxClock).
+  const remux = !!p && !p.browserPlayable && !!p.remuxUrl
+  const clocked = remux && !!p.durationSec
+  const [forceH264, setForceH264] = useState(false)
+  const [seekTo, setSeekTo] = useState<number | null>(null)
+  const start = clocked ? (seekTo ?? (p.resumeAt && p.resumeAt < p.durationSec! - 30 ? p.resumeAt : 0)) : 0
+  const mode = remux ? (forceH264 ? 'h264' : videoMode(p)) : undefined
+  const src = !p ? undefined : p.browserPlayable ? p.streamUrl : mode && remuxSrc(p, mode, start)
+  const offset = useRef(0)
+  const keepPaused = useRef(false)
+  const resumed = useRef(false)
+  const fallback = useRef<() => boolean>(() => false)
+  useLayoutEffect(() => {
+    offset.current = start
+    fallback.current = () => {
+      if (!remux || mode === 'h264') return false
+      // Copied video the browser turned down after all: convert it instead.
+      setSeekTo(videoRef.current?.currentTime ?? start)
+      setForceH264(true)
+      return true
+    }
+  })
+
+  useEffect(() => {
+    const v = videoRef.current
+    if (!v || !clocked) return
+    return attachRemuxClock(v, p.durationSec!, () => offset.current, (t) => {
+      keepPaused.current = v.paused
+      offset.current = t
+      setSeekTo(t)
+    })
+  }, [p, clocked])
 
   useEffect(() => {
     const v = videoRef.current
@@ -132,14 +175,18 @@ export default function WatchPage() {
       save.mutate({ torrentId, fileIndex, positionSec: v.currentTime, durationSec: v.duration })
     }
     const onMeta = () => {
-      if (p.resumeAt && p.resumeAt < v.duration - 30) v.currentTime = p.resumeAt
-      v.play().catch(() => {})
+      // A clocked remux already starts at the resume point.
+      if (!resumed.current && !clocked && p.resumeAt && p.resumeAt < v.duration - 30) v.currentTime = p.resumeAt
+      resumed.current = true
+      if (keepPaused.current) v.pause()
+      else v.play().catch(() => {})
+      keepPaused.current = false
     }
     const onTime = () => report()
     const onPause = () => report(true)
     const onWait = () => setWaiting(true)
     const onPlaying = () => setWaiting(false)
-    const onErr = () => setFailed(true)
+    const onErr = () => fallback.current() || setFailed(true)
     v.addEventListener('loadedmetadata', onMeta)
     v.addEventListener('timeupdate', onTime)
     v.addEventListener('pause', onPause)
@@ -158,7 +205,7 @@ export default function WatchPage() {
       window.removeEventListener('pagehide', onPause)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [p, torrentId, fileIndex])
+  }, [p, clocked, torrentId, fileIndex])
 
   if (pb.error) return <ErrorState className="pt-40" error={pb.error} onRetry={() => pb.refetch()} />
 
@@ -188,7 +235,14 @@ export default function WatchPage() {
             preload="auto"
           >
             {p.subtitles.map((s, i) => (
-              <track key={s.url} kind="subtitles" src={s.url} label={s.label} srcLang={s.lang} default={i === 0} />
+              <track
+                key={s.url}
+                kind="subtitles"
+                src={start > 0 ? `${s.url}?shift=${start.toFixed(3)}` : s.url}
+                label={s.label}
+                srcLang={s.lang}
+                default={i === 0}
+              />
             ))}
           </castable-video>
 

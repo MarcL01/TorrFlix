@@ -3,9 +3,11 @@ package stream
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -50,46 +52,115 @@ func DetectFFmpeg(configured string) *FFmpeg {
 	return f
 }
 
-// Probe reports the first video and audio codec of a URL via ffprobe ("" when unknown).
-func (f *FFmpeg) Probe(ctx context.Context, url string) (video, audio string, err error) {
+// ProbeInfo is what ffprobe reports about a file: the first video and audio
+// codec ("" when absent or unknown), the video pixel format and the duration.
+type ProbeInfo struct {
+	Video, Audio string
+	PixFmt       string
+	Duration     float64 // seconds; 0 when unknown
+}
+
+// BitDepth is the video bit depth guessed from the pixel format (0 when unknown).
+func (p ProbeInfo) BitDepth() int {
+	switch {
+	case p.PixFmt == "":
+		return 0
+	case strings.Contains(p.PixFmt, "p10"):
+		return 10
+	case strings.Contains(p.PixFmt, "p12"):
+		return 12
+	}
+	return 8
+}
+
+// Probe asks ffprobe about the media at url.
+func (f *FFmpeg) Probe(ctx context.Context, url string) (ProbeInfo, error) {
+	var pi ProbeInfo
 	if f == nil || f.ProbePath == "" {
-		return "", "", exec.ErrNotFound
+		return pi, exec.ErrNotFound
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, f.ProbePath, "-v", "error", "-show_entries", "stream=codec_type,codec_name",
-		"-of", "json", url).Output()
+	out, err := exec.CommandContext(ctx, f.ProbePath, "-v", "error",
+		"-show_entries", "stream=codec_type,codec_name,pix_fmt:format=duration", "-of", "json", url).Output()
 	if err != nil {
-		return "", "", err
+		return pi, err
 	}
+	return parseProbe(out)
+}
+
+func parseProbe(out []byte) (ProbeInfo, error) {
+	var pi ProbeInfo
 	var r struct {
 		Streams []struct {
-			Type string `json:"codec_type"`
-			Name string `json:"codec_name"`
+			Type   string `json:"codec_type"`
+			Name   string `json:"codec_name"`
+			PixFmt string `json:"pix_fmt"`
 		} `json:"streams"`
+		Format struct {
+			Duration string `json:"duration"`
+		} `json:"format"`
 	}
 	if err := json.Unmarshal(out, &r); err != nil {
-		return "", "", err
+		return pi, err
 	}
 	for _, s := range r.Streams {
 		switch {
-		case s.Type == "video" && video == "":
-			video = s.Name
-		case s.Type == "audio" && audio == "":
-			audio = s.Name
+		case s.Type == "video" && pi.Video == "" && s.Name != "mjpeg" && s.Name != "png":
+			pi.Video, pi.PixFmt = s.Name, s.PixFmt // (cover art is reported as a video stream)
+		case s.Type == "audio" && pi.Audio == "":
+			pi.Audio = s.Name
 		}
 	}
-	return video, audio, nil
+	if d, err := strconv.ParseFloat(r.Format.Duration, 64); err == nil && d > 0 && !math.IsInf(d, 0) {
+		pi.Duration = d
+	}
+	return pi, nil
 }
 
-// RemuxArgs builds the ffmpeg arguments: copy video, optionally transcode audio to AAC,
-// fragmented MP4 on stdout.
-func RemuxArgs(audioAAC bool) []string {
-	a := []string{"-hide_banner", "-loglevel", "error", "-i", "pipe:0", "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy"}
-	if audioAAC {
+// Video modes for the browser remux.
+const (
+	VideoCopy = "copy" // pass the video through untouched
+	VideoHVC1 = "hvc1" // pass HEVC through, tagged hvc1 (what Safari and Chrome expect in MP4)
+	VideoH264 = "h264" // re-encode to 8-bit H.264, which every browser decodes
+)
+
+// RemuxOptions describe one browser remux.
+type RemuxOptions struct {
+	Input    string  // ffmpeg input: a URL (seekable) or "pipe:0"
+	Start    float64 // start this many seconds in
+	Video    string  // VideoCopy, VideoHVC1 or VideoH264
+	AudioAAC bool    // re-encode audio to stereo AAC (else copy it)
+}
+
+// RemuxArgs builds the ffmpeg arguments for a fragmented MP4 on stdout that a
+// <video> element can play while it is still being written.
+func RemuxArgs(o RemuxOptions) []string {
+	a := []string{"-hide_banner", "-loglevel", "error"}
+	if o.Start > 0 {
+		a = append(a, "-ss", strconv.FormatFloat(o.Start, 'f', 3, 64))
+	}
+	if o.Input == "" {
+		o.Input = "pipe:0"
+	}
+	a = append(a, "-i", o.Input, "-map", "0:v:0", "-map", "0:a:0?")
+	switch o.Video {
+	case VideoH264:
+		// Fast enough to stay ahead of playback on most CPUs; capped at 1080p, and
+		// a keyframe (so a new fragment) every 2 seconds for a quick start.
+		a = append(a, "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-profile:v", "high",
+			"-pix_fmt", "yuv420p", "-vf", "scale=w='trunc(min(1920,iw)/2)*2':h=-2",
+			"-force_key_frames", "expr:gte(t,n_forced*2)")
+	case VideoHVC1:
+		a = append(a, "-c:v", "copy", "-tag:v", "hvc1")
+	default:
+		a = append(a, "-c:v", "copy")
+	}
+	if o.AudioAAC {
 		a = append(a, "-c:a", "aac", "-b:a", "192k", "-ac", "2")
 	} else {
 		a = append(a, "-c:a", "copy")
 	}
-	return append(a, "-sn", "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1")
+	return append(a, "-sn", "-dn", "-avoid_negative_ts", "make_zero",
+		"-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1")
 }

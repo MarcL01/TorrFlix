@@ -252,7 +252,12 @@ export interface Playback {
   m3uUrl: string
   mime: string
   browserPlayable: boolean
+  /** ffmpeg remux; add v=copy|hvc1|h264 and t=<seconds> (see lib/remux) */
   remuxUrl?: string
+  videoCodec?: string
+  videoBitDepth?: number
+  /** From ffprobe; the remux stream itself carries no duration. */
+  durationSec?: number
   subtitles: { label: string; lang?: string; url: string }[]
   resumeAt?: number
   title: string

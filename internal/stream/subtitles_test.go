@@ -31,3 +31,19 @@ func TestGuessLang(t *testing.T) {
 		t.Fatal("lang guess")
 	}
 }
+
+func TestShiftVTT(t *testing.T) {
+	in := "WEBVTT\n\n1\n00:00:05.000 --> 00:00:08.000\nGone\n\n2\n00:09:58.500 --> 00:10:02.000 line:90%\nStraddles\n\n3\n01:00:10.250 --> 01:00:12.000\nLater\n"
+	out := string(ShiftVTT([]byte(in), 600))
+	for _, want := range []string{"WEBVTT", "00:00:00.000 --> 00:00:02.000 line:90%\nStraddles", "00:50:10.250 --> 00:50:12.000\nLater"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "Gone") {
+		t.Errorf("cue before the start kept:\n%s", out)
+	}
+	if string(ShiftVTT([]byte(in), 0)) != in {
+		t.Error("shift 0 changed the file")
+	}
+}

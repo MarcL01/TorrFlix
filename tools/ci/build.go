@@ -19,10 +19,17 @@ func (t target) env() []string {
 	return []string{"CGO_ENABLED=0", "GOOS=" + t.os, "GOARCH=" + t.arch}
 }
 
+// assetOS is the OS as people know it, for file names: Go calls macOS "darwin".
+var assetOS = map[string]string{"darwin": "macos"}
+
 // binary is the release asset name. It carries no version, so
 // https://github.com/<repo>/releases/latest/download/<binary> is a stable link.
 func (t target) binary() string {
-	name := "torrflix_" + t.os + "_" + t.arch
+	osName := t.os
+	if n, ok := assetOS[t.os]; ok {
+		osName = n
+	}
+	name := "torrflix_" + osName + "_" + t.arch
 	if t.os == "windows" {
 		name += ".exe"
 	}

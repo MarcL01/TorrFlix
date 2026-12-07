@@ -31,7 +31,7 @@ connections are refused).
 | ![Search results grouped by title](docs/screenshots/search.jpg) | ![Video player with cast and external player controls](docs/screenshots/player.jpg) |
 | **Search:** releases grouped under the title they belong to | **Player:** subtitles, speed, PiP, AirPlay, Chromecast, "Open in…" |
 | ![Downloads with live progress](docs/screenshots/downloads.jpg) | ![Indexer selection](docs/screenshots/indexers.jpg) |
-| **Downloads:** live progress, add a magnet link, pause/resume, save files to your device, upload stuck at 0 B | **Search settings:** the Prowlarr API key is never shown again once saved; indexers are auto-discovered, all on by default |
+| **Downloads:** live progress, add a magnet link, pause/resume, save files to your device | **Search settings:** the Prowlarr API key is never shown again once saved; indexers are auto-discovered, all on by default |
 | ![Who's watching? profile picker](docs/screenshots/profiles.jpg) | ![Managing profiles in Settings](docs/screenshots/manage-profiles.jpg) |
 | **Profiles:** pick who's watching; locked profiles ask for their PIN | **Manage profiles:** names, colours and PINs; the owner adds and removes them |
 
@@ -52,8 +52,8 @@ Download the binary for your platform from the
 | Linux ARM64 (Raspberry Pi 4/5, ...) | `torrflix_linux_arm64` |
 | Windows x64 | `torrflix_windows_amd64.exe` |
 | Windows ARM64 | `torrflix_windows_arm64.exe` |
-| macOS Intel | `torrflix_darwin_amd64` |
-| macOS Apple silicon | `torrflix_darwin_arm64` |
+| macOS Intel | `torrflix_macos_amd64` |
+| macOS Apple silicon | `torrflix_macos_arm64` |
 
 ```sh
 chmod +x torrflix_linux_amd64 && mv torrflix_linux_amd64 torrflix
@@ -133,7 +133,10 @@ instead: `sudo usermod -aG media torrflix`. The group also needs write access.
   after editing it.
 - To change the unit's flags, `uninstall` and `install` again; editing the unit by hand also works.
 - Optional: install `ffmpeg` (`sudo apt install ffmpeg`) so files browsers can't play natively
-  still stream.
+  still stream. MKV and surround audio are repackaged on the fly, which costs almost nothing.
+  Video the browser can't decode, like x265/HEVC in Firefox or most Linux browsers, is converted
+  to H.264 while you watch. That takes real CPU: a recent x86 handles 1080p easily, a Raspberry Pi
+  doesn't. Restart TorrFlix after installing it.
 
 </details>
 
@@ -147,7 +150,7 @@ config and folders.
 
 ```sh
 mkdir -p ~/Applications/TorrFlix
-mv torrflix_darwin_arm64 ~/Applications/TorrFlix/torrflix          # Intel: torrflix_darwin_amd64
+mv torrflix_macos_arm64 ~/Applications/TorrFlix/torrflix           # Intel: torrflix_macos_amd64
 chmod +x ~/Applications/TorrFlix/torrflix
 xattr -d com.apple.quarantine ~/Applications/TorrFlix/torrflix     # downloaded binaries are quarantined
 ~/Applications/TorrFlix/torrflix service install                   # no sudo: runs as you, at login
@@ -244,7 +247,7 @@ environment variable `TORRFLIX_<SECTION>_<KEY>` (e.g. `TORRFLIX_TORRENT_INTERFAC
 | `torrent.max_connections` | `200` | Peer connections per torrent |
 | `torrent.download_rate_limit` | empty | e.g. `10MiB` (per second); empty = unlimited |
 | `torrent.dht`, `torrent.pex` | `true` | Peer discovery |
-| `ffmpeg.path` | empty | ffmpeg for remuxing non-browser-playable files; looked up on `PATH` when empty |
+| `ffmpeg.path` | empty | ffmpeg for files browsers can't play (repackaged, or converted to H.264 when the browser can't decode the video); looked up on `PATH` when empty, with `ffprobe` next to it |
 
 There is no inbound listen port: TorrFlix only makes outbound peer connections.
 

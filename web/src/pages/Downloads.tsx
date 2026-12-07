@@ -303,9 +303,6 @@ function TorrentRow({ t, highlight }: { t: Torrent; highlight: boolean }) {
             </>
           )}
           {t.error && <span className="text-danger">{t.error}</span>}
-          <span className="inline-flex items-center gap-1 text-success/80" title="TorrFlix never uploads">
-            ↑ 0 B · never seeds
-          </span>
         </div>
       </div>
       <div className="col-start-2 flex flex-wrap items-center gap-1.5 sm:col-start-3 sm:justify-end">
