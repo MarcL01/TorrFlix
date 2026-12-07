@@ -50,20 +50,7 @@ func (e *Engine) tick() {
 			h.mu.Unlock()
 			continue
 		}
-		var size, done int64
-		files := h.t.Files()
-		anySel := false
-		for i, f := range files {
-			if h.sel[i] {
-				anySel = true
-				size += f.Length()
-				done += f.BytesCompleted()
-			}
-		}
-		if !anySel {
-			size = h.t.Length()
-			done = 0
-		}
+		size, done, anySel := h.counts()
 		st := h.t.Stats()
 		bytes := st.BytesReadUsefulData.Int64()
 		if !h.lastTick.IsZero() {
@@ -114,11 +101,28 @@ func (e *Engine) tick() {
 			if size > 0 {
 				p = float64(done) / float64(size)
 			}
-			e.publish("torrent.progress", dto.TorrentProgressEvent{ID: h.id, BytesCompleted: done, Progress: p,
+			e.publish("torrent.progress", dto.TorrentProgressEvent{ID: h.id, Size: size, BytesCompleted: done, Progress: p,
 				DownRate: int64(h.rate), Peers: h.peers, ETA: eta, Status: status})
 		}
 		_ = mode
 	}
+}
+
+// counts returns the total and completed bytes of the selected files (the whole
+// torrent, with nothing done, when none are selected). Call with h.mu held and
+// h.haveInfo set.
+func (h *handle) counts() (size, done int64, anySel bool) {
+	for i, f := range h.t.Files() {
+		if h.sel[i] {
+			anySel = true
+			size += f.Length()
+			done += f.BytesCompleted()
+		}
+	}
+	if !anySel {
+		size, done = h.t.Length(), 0
+	}
+	return size, done, anySel
 }
 
 // onComplete marks a torrent completed and drops it from the swarm (never seed).

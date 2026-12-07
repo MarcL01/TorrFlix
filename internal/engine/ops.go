@@ -274,6 +274,9 @@ func (e *Engine) onInfo(h *handle) {
 			f.SetPriority(torrent.PiecePriorityNone)
 		}
 	}
+	// Know the size now: the update below is the first one with files, and a magnet
+	// link had no size until this point.
+	h.size, h.done, _ = h.counts()
 	h.mu.Unlock()
 	name := info.BestName()
 	_ = e.db.Torrent.UpdateOneID(h.id).SetName(name).SetStatus("downloading").Exec(ctx)

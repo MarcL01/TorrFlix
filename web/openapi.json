@@ -1755,12 +1755,18 @@
             "format": "double",
             "type": "number"
           },
+          "size": {
+            "description": "Total bytes of the selected files; can change when the selection does.",
+            "format": "int64",
+            "type": "integer"
+          },
           "status": {
             "type": "string"
           }
         },
         "required": [
           "id",
+          "size",
           "bytesCompleted",
           "progress",
           "downRate",

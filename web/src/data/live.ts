@@ -8,6 +8,8 @@ import type { Torrent } from './types'
 /** Server → UI push over `/api/events` (SSE). Event names/payloads per plan §6. */
 interface ProgressEvent {
   id: number
+  /** Total of the selected files. A magnet link's size is only known once peers send the file list. */
+  size: number
   bytesCompleted: number
   progress: number
   downRate: number
@@ -23,7 +25,9 @@ function upsert(qc: QueryClient, t: Torrent) {
 
 function progress(qc: QueryClient, p: ProgressEvent) {
   const merge = (t: Torrent): Torrent =>
-    t.id === p.id ? { ...t, bytesCompleted: p.bytesCompleted, progress: p.progress, downRate: p.downRate, peers: p.peers, eta: p.eta, status: p.status } : t
+    t.id === p.id
+      ? { ...t, size: p.size > 0 ? p.size : t.size, bytesCompleted: p.bytesCompleted, progress: p.progress, downRate: p.downRate, peers: p.peers, eta: p.eta, status: p.status }
+      : t
   qc.setQueryData<Torrent[]>(qk.torrents, (l) => l?.map(merge))
   qc.setQueryData<Torrent>(qk.torrent(p.id), (t) => (t ? merge(t) : t))
 }

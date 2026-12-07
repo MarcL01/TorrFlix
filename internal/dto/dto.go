@@ -424,6 +424,7 @@ type ProgressInput struct {
 
 type TorrentProgressEvent struct {
 	ID             int     `json:"id"`
+	Size           int64   `json:"size" doc:"Total bytes of the selected files; can change when the selection does."`
 	BytesCompleted int64   `json:"bytesCompleted"`
 	Progress       float64 `json:"progress"`
 	DownRate       int64   `json:"downRate"`

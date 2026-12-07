@@ -18,6 +18,7 @@ import (
 	"github.com/anacrolix/torrent/storage"
 
 	"github.com/torrflix/torrflix/internal/db"
+	"github.com/torrflix/torrflix/internal/dto"
 	"github.com/torrflix/torrflix/internal/events"
 )
 
@@ -161,21 +162,35 @@ func TestDownloadCompletesDropsAndNeverUploads(t *testing.T) {
 	if st.BytesReadData.Int64() != 0 {
 		t.Fatalf("seeder read %d data bytes from the engine", st.BytesReadData.Int64())
 	}
-	// Events: progress/updated were published and the final state is completed.
-	var sawCompleted bool
+	// Events: progress/updated were published and the final state is completed. The
+	// magnet carried no size, yet every update with files and every progress event
+	// reports the real total (the UI showed "359 MB / 0 B" when it didn't).
+	var sawCompleted, sawFiles bool
+	want := int64(len(f.content))
 drain:
 	for {
 		select {
 		case ev := <-ch:
-			if ev.Name == "torrent.updated" {
+			switch d := ev.Data.(type) {
+			case dto.Torrent:
 				sawCompleted = true
+				if len(d.Files) > 0 {
+					sawFiles = true
+					if d.Size != want {
+						t.Fatalf("torrent.updated with files has size %d, want %d", d.Size, want)
+					}
+				}
+			case dto.TorrentProgressEvent:
+				if d.Size != want {
+					t.Fatalf("torrent.progress size %d, want %d", d.Size, want)
+				}
 			}
 		default:
 			break drain
 		}
 	}
-	if !sawCompleted {
-		t.Fatal("no torrent.updated event")
+	if !sawCompleted || !sawFiles {
+		t.Fatalf("torrent.updated events: any=%v withFiles=%v", sawCompleted, sawFiles)
 	}
 	v, _ := f.eng.View(context.Background(), row.ID)
 	if v.Progress != 1 || len(v.Files) != 1 || !v.Files[0].IsVideo || v.Files[0].Size != int64(len(f.content)) {

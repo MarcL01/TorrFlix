@@ -31,7 +31,7 @@ connections are refused).
 | ![Search results grouped by title](docs/screenshots/search.jpg) | ![Video player with cast and external player controls](docs/screenshots/player.jpg) |
 | **Search:** releases grouped under the title they belong to | **Player:** subtitles, speed, PiP, AirPlay, Chromecast, "Open in…" |
 | ![Downloads with live progress](docs/screenshots/downloads.jpg) | ![Indexer selection](docs/screenshots/indexers.jpg) |
-| **Downloads:** live progress, add a magnet link, pause/resume, save files to your device, upload stuck at 0 B | **Search settings:** the Prowlarr API key is never shown again once saved; indexers are auto-discovered, all on by default |
+| **Downloads:** live progress, add a magnet link, pause/resume, save files to your device | **Search settings:** the Prowlarr API key is never shown again once saved; indexers are auto-discovered, all on by default |
 | ![Who's watching? profile picker](docs/screenshots/profiles.jpg) | ![Managing profiles in Settings](docs/screenshots/manage-profiles.jpg) |
 | **Profiles:** pick who's watching; locked profiles ask for their PIN | **Manage profiles:** names, colours and PINs; the owner adds and removes them |
 

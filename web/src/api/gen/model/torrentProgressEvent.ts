@@ -14,5 +14,7 @@ export interface TorrentProgressEvent {
   id: number;
   peers: number;
   progress: number;
+  /** Total bytes of the selected files; can change when the selection does. */
+  size: number;
   status: string;
 }
