@@ -102,7 +102,17 @@ func (e *Engine) playsDir() string {
 	}
 	return filepath.Join(e.cfg.DataDir, "plays")
 }
-func (e *Engine) metaDir() string       { return filepath.Join(e.cfg.DataDir, "torrents") }
+func (e *Engine) metaDir() string { return filepath.Join(e.cfg.DataDir, "torrents") }
+
+// ConvertedDir holds video converted for the browser (HLS segments), one folder
+// per info hash, inside the streaming cache. It goes with its torrent.
+func (e *Engine) ConvertedDir() string { return filepath.Join(e.playsDir(), ".converted") }
+
+func (e *Engine) dropConverted(infoHash string) {
+	if infoHash != "" {
+		removeAllRetry(filepath.Join(e.ConvertedDir(), infoHash))
+	}
+}
 func (e *Engine) completionDir() string { return filepath.Join(e.cfg.DataDir, "completion") }
 
 // Start opens storage, creates the client (unless the bound interface is down) and

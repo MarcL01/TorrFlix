@@ -492,6 +492,7 @@ func (e *Engine) Delete(ctx context.Context, id int, deleteFiles bool) error {
 		e.removeData(row)
 	}
 	e.clearCompletion(row.InfoHash)
+	e.dropConverted(row.InfoHash)
 	_ = os.Remove(e.metaPath(row.InfoHash))
 	if err := e.db.Update(func(tx *bolt.Tx) error {
 		if _, err := e.db.Progress.In(tx).DeleteWhere(func(w *store.WatchProgress) bool { return w.TorrentID == id }); err != nil {

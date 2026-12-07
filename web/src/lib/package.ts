@@ -27,8 +27,22 @@ export function packagePath(p: Playback, webkit: boolean): PackagePath | undefin
   return MS && types.every((t) => MS.isTypeSupported(t)) ? 'hlsjs' : undefined
 }
 
+export interface HlsJsOptions {
+  /** Where to start (seconds), so the first segments loaded are the right ones. */
+  startPosition?: number
+  /**
+   * The playlist is the server's ffmpeg HLS: a segment after a seek can take a
+   * while (the torrent has to deliver that part first), so wait for it instead
+   * of giving up, and keep more behind the playhead for instant rewinds.
+   */
+  converted?: boolean
+}
+
+/** Errors hls.js reports for the network (vs. the browser refusing the media). */
+export const isHlsNetworkError = (e: unknown) => e instanceof Error && e.message.startsWith('networkError')
+
 /** Plays the HLS playlist at `url` in `v` with hls.js. Calls `onError` on a fatal error. Returns a function that stops it. */
-export function attachHlsJs(el: HTMLVideoElement, url: string, onError: (e: unknown) => void): () => void {
+export function attachHlsJs(el: HTMLVideoElement, url: string, onError: (e: unknown) => void, opts: HlsJsOptions = {}): () => void {
   // hls.js adds subtitles as <track> children of the element it is given. A
   // wrapper like <castable-video> copies its children into the <video> inside
   // it, so the copies would be what plays, and hls.js's cues would never show:
@@ -40,7 +54,18 @@ export function attachHlsJs(el: HTMLVideoElement, url: string, onError: (e: unkn
     .then(({ default: Hls }) => {
       if (stop) return
       if (!Hls.isSupported()) throw new Error('hls.js is not supported in this browser')
-      const hls = new Hls({ maxBufferLength: 60, backBufferLength: 30 })
+      const slow = {
+        maxTimeToFirstByteMs: 100_000, // the server waits up to 90 s for the torrent
+        maxLoadTimeMs: 180_000,
+        timeoutRetry: { maxNumRetry: 2, retryDelayMs: 0, maxRetryDelayMs: 0 },
+        errorRetry: { maxNumRetry: 3, retryDelayMs: 1000, maxRetryDelayMs: 8000 },
+      }
+      const hls = new Hls({
+        maxBufferLength: 60,
+        backBufferLength: opts.converted ? 120 : 30,
+        startPosition: opts.startPosition && opts.startPosition > 0 ? opts.startPosition : -1,
+        ...(opts.converted ? { fragLoadPolicy: { default: slow } } : {}),
+      })
       let recovered = false
       hls.on(Hls.Events.ERROR, (_, d) => {
         if (!d.fatal) return

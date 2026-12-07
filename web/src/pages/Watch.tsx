@@ -27,7 +27,7 @@ import { usePlayback, useSaveProgress, useTorrent } from '@/data/hooks'
 import type { Playback } from '@/data/types'
 import { cn, pct, speed } from '@/lib/format'
 import { attachMseStream, mseSupports, needsMse } from '@/lib/mse'
-import { attachHlsJs, packagePath } from '@/lib/package'
+import { attachHlsJs, isHlsNetworkError, packagePath } from '@/lib/package'
 import { attachRemuxClock, canPlayHls, remuxMime, remuxSrc, videoMode } from '@/lib/remux'
 import { Marquee } from '@/components/Marquee'
 
@@ -117,6 +117,9 @@ function Unplayable({ p, reason }: { p: Playback; reason: string }) {
   )
 }
 
+/** hls.js plays through MediaSource; H.264 there is the baseline. */
+const hlsJsOk = () => typeof window.MediaSource !== 'undefined' && MediaSource.isTypeSupported('video/mp4; codecs="avc1.42E01E"')
+
 export default function WatchPage() {
   const params = useParams()
   const torrentId = Number(params.torrentId)
@@ -141,17 +144,22 @@ export default function WatchPage() {
   // Safari/iOS, hls.js elsewhere. Full timeline, seeking, original audio.
   const [pkgFailed, setPkgFailed] = useState(false)
   const pkg = useMemo(() => (p && !p.browserPlayable && !pkgFailed ? packagePath(p, webkit) : undefined), [p, webkit, pkgFailed])
-  // The rest go through the ffmpeg remux, one of three ways:
-  //  - HLS (Safari/iOS, natively): a VOD playlist with the whole timeline, seeking and AirPlay.
-  //  - MSE (Safari/iOS when HLS isn't offered): the live stream fed through a MediaSource.
+  // The rest go through ffmpeg, preferably as HLS: a VOD playlist of segments
+  // with the whole timeline, natively on Safari/iOS (AirPlay too) and through
+  // hls.js elsewhere. A seek keeps the picture until the new part is ready,
+  // what loaded stays buffered, and the server keeps converted segments, so
+  // going back is instant. Without HLS it is the live remux:
+  //  - MSE (Safari/iOS): the live stream fed through a MediaSource.
   //  - a plain live stream (other browsers).
-  // The last two show the whole timeline when the duration is known and seek by
+  // Those show the whole timeline when the duration is known and seek by
   // restarting the remux at `start` (see attachRemuxClock).
   const remux = !!p && !p.browserPlayable && !pkg && !!p.remuxUrl
-  const hlsOk = remux && webkit && !!p.hlsUrl && canPlayHls()
+  const [hlsFailed, setHlsFailed] = useState(false)
+  const hlsWay = !remux || !p?.hlsUrl || hlsFailed ? undefined : webkit ? (canPlayHls() ? 'native' : undefined) : hlsJsOk() ? 'hlsjs' : undefined
   const [forceH264, setForceH264] = useState(false)
-  const mode = remux ? (forceH264 ? 'h264' : videoMode(p, hlsOk ? undefined : webkit ? mseSupports : undefined)) : undefined
-  const viaHls = hlsOk && (mode === 'h264' || !!p.hlsCopy)
+  const mode = remux ? (forceH264 ? 'h264' : videoMode(p, hlsWay === 'native' ? undefined : webkit || hlsWay ? mseSupports : undefined)) : undefined
+  const viaHls = !!hlsWay && (mode === 'h264' || !!p?.hlsCopy)
+  const viaHlsJs = viaHls && hlsWay === 'hlsjs'
   const viaMse = remux && webkit && !viaHls
   const clocked = remux && !viaHls && !!p.durationSec
   const [seekTo, setSeekTo] = useState<number | null>(null)
@@ -169,10 +177,10 @@ export default function WatchPage() {
   const offset = useRef(0)
   const keepPaused = useRef(false)
   const resumed = useRef(false)
-  const fallback = useRef<() => boolean>(() => false)
+  const fallback = useRef<(e?: unknown) => boolean>(() => false)
   useLayoutEffect(() => {
     offset.current = start
-    fallback.current = () => {
+    fallback.current = (e) => {
       if (pkg) {
         // The device turned the original codecs down after all: try ffmpeg.
         const t = videoRef.current?.currentTime || null
@@ -181,9 +189,17 @@ export default function WatchPage() {
         setPkgFailed(true)
         return true
       }
-      if (!remux || mode === 'h264') return false
-      // Copied video the browser turned down after all: convert it instead.
+      if (!remux) return false
       const t = videoRef.current?.currentTime ?? start
+      if (viaHls && (mode === 'h264' || isHlsNetworkError(e))) {
+        // The server's HLS doesn't load: fall back to the live remux (clocked,
+        // as HLS is only offered when the duration is known).
+        setSeekTo(t)
+        setHlsFailed(true)
+        return true
+      }
+      if (mode === 'h264') return false
+      // Copied video the browser turned down after all: convert it instead.
       if (clocked) setSeekTo(t)
       else pendingSeek.current = t
       setForceH264(true)
@@ -203,9 +219,12 @@ export default function WatchPage() {
 
   useEffect(() => {
     const v = videoRef.current
-    if (!v || pkg !== 'hlsjs' || !src) return
-    return attachHlsJs(v, src, () => fallback.current() || setFailed(true))
-  }, [pkg, src])
+    if (!v || !src || !(pkg === 'hlsjs' || viaHlsJs)) return
+    // Load from where playback starts, not from the beginning and then jump.
+    const at = pendingSeek.current ?? (!resumed.current && p?.resumeAt && p.durationSec && p.resumeAt < p.durationSec - 30 ? p.resumeAt : undefined)
+    return attachHlsJs(v, src, (e) => fallback.current(e) || setFailed(true), { converted: viaHlsJs, startPosition: at })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pkg, viaHlsJs, src])
 
   useEffect(() => {
     const v = videoRef.current
@@ -300,7 +319,7 @@ export default function WatchPage() {
           <castable-video
             slot="media"
             ref={videoRef}
-            src={viaMse || pkg === 'hlsjs' ? undefined : src}
+            src={viaMse || pkg === 'hlsjs' || viaHlsJs ? undefined : src}
             cast-src={abs(p.castUrl)}
             cast-content-type={p.mime}
             poster={p.background}

@@ -433,3 +433,85 @@ func TestHLSServeForBrowser(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestHLSDiskCacheServesWithoutFFmpeg(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "ih", "0-h264")
+	s, _ := newFakeSession(t, 20)
+	s.useDisk(dir)
+	ctx := context.Background()
+	init, err := s.initSegment(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var segs [][]byte
+	for n := range 4 {
+		b, err := s.segment(ctx, n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		segs = append(segs, b)
+	}
+	// Writes happen in the background.
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(dir, "3.m4s")); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("segments never reached the disk")
+		}
+	}
+	time.Sleep(50 * time.Millisecond) // let the other writers finish their renames
+
+	// A new session (after a restart, or for a later visit) reads them back.
+	again := newHLSSession(hlsKey{1, 0, VideoH264}, ProbeInfo{Duration: 20})
+	again.launch = func(context.Context, *hlsProducer) error {
+		t.Error("ffmpeg started although every segment was on disk")
+		return nil
+	}
+	t.Cleanup(again.stop)
+	again.useDisk(dir)
+	if b, err := again.initSegment(ctx); err != nil || !bytes.Equal(b, init) {
+		t.Fatalf("init from disk: %v", err)
+	}
+	for n := range 4 {
+		if b, err := again.segment(ctx, n); err != nil || !bytes.Equal(b, segs[n]) {
+			t.Fatalf("segment %d from disk: %v", n, err)
+		}
+	}
+
+	// Another plan (other duration, so other cuts) must not reuse those files.
+	other := newHLSSession(hlsKey{1, 0, VideoH264}, ProbeInfo{Duration: 30})
+	other.useDisk(dir)
+	if _, ok := other.fromDisk(0); ok {
+		t.Fatal("segments of an old plan were reused")
+	}
+}
+
+func TestPruneConvertedDropsLeastRecentlyUsed(t *testing.T) {
+	root := t.TempDir()
+	mk := func(name string, age time.Duration) string {
+		dir := filepath.Join(root, name)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "0.m4s"), make([]byte, 1000), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		at := time.Now().Add(-age)
+		_ = os.Chtimes(dir, at, at)
+		return dir
+	}
+	oldest := mk("a/0-h264", 3*time.Hour)
+	playing := mk("b/0-copy", 2*time.Hour) // old, but being watched
+	recent := mk("c/1-copy", time.Minute)
+	pruneConverted(root, 2500, map[string]bool{playing: true}) // must free 500: the oldest idle one goes
+	for dir, want := range map[string]bool{oldest: false, playing: true, recent: true} {
+		if _, err := os.Stat(dir); (err == nil) != want {
+			t.Errorf("%s kept=%v, want %v", dir, err == nil, want)
+		}
+	}
+	pruneConverted(root, 1500, nil)
+	if _, err := os.Stat(filepath.Join(root, "a")); err == nil {
+		t.Error("empty torrent folder kept")
+	}
+}

@@ -264,6 +264,7 @@ func (e *Engine) evict(ctx context.Context) {
 		e.dropHandle(r.ID)
 		removeAllRetry(r.SaveDir)
 		e.clearCompletion(r.InfoHash)
+		e.dropConverted(r.InfoHash)
 		used -= r.BytesCompleted
 		_ = e.set(r.ID, func(t *store.Torrent) {
 			t.Status, t.BytesCompleted = store.StatusRemoved, 0

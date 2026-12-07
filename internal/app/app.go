@@ -144,7 +144,7 @@ func New(ctx context.Context, cfg config.Config, version string, ui fs.FS, log *
 	}
 	a.ln, a.Addr = ln, ln.Addr()
 	sh := &stream.Handler{Eng: eng, DB: d, Signer: stream.NewSigner(secret), FFmpeg: ff, Log: log,
-		LocalBase: localBase(ln.Addr())}
+		LocalBase: localBase(ln.Addr()), ConvertedMax: max(1<<30, cfg.PlaysCacheMax()/4)}
 	srv := &api.Server{Version: version, Cfg: cfg, DB: d, Auth: authSvc, Settings: st, Search: searchSvc, Meta: metaSvc,
 		Eng: eng, Bus: a.Bus, Stream: sh, FFmpeg: ff, BootID: newBootID(), FirstRun: firstRun, Restart: a.RequestRestart}
 	srv.Init()
