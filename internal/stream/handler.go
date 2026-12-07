@@ -384,8 +384,7 @@ func (h *Handler) Playback(ctx context.Context, userID, profileID, tid, idx int,
 	if wp, err := h.DB.Progress.First(func(w *store.WatchProgress) bool {
 		return w.ProfileID == profileID && w.TorrentID == tid && w.FileIndex == idx
 	}); err == nil {
-		if wp.PositionSec > 5 && (wp.DurationSec == 0 || wp.PositionSec < wp.DurationSec-30) {
-			p := wp.PositionSec
+		if p := wp.ResumeAt(); p > 0 {
 			pb.ResumeAt = &p
 		}
 	}

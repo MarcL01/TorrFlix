@@ -61,7 +61,7 @@ func (s *Server) metaLibrary(ctx context.Context, in *MetaPath) (*out[TitleLibra
 			}
 			if wp := progress[[2]int{t.ID, f.Index}]; wp != nil {
 				e.PositionSec, e.DurationSec = wp.PositionSec, wp.DurationSec
-				e.Finished = wp.DurationSec > 0 && wp.PositionSec > wp.DurationSec-60
+				e.Finished = wp.Finished()
 				if wp.PositionSec > 5 || e.Finished {
 					at := wp.UpdatedAt
 					e.WatchedAt = &at

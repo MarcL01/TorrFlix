@@ -129,6 +129,7 @@ export default function WatchPage() {
   const [waiting, setWaiting] = useState(true)
   const [failed, setFailed] = useState(false)
   const lastSave = useRef(0)
+  const lastSample = useRef<{ positionSec: number; durationSec: number } | null>(null)
 
   // ?from=start (the title page's "Start over") ignores the saved position.
   const [search] = useSearchParams()
@@ -215,12 +216,32 @@ export default function WatchPage() {
   useEffect(() => {
     const v = videoRef.current
     if (!v || !p) return
-    const report = (force = false) => {
-      if (!v.duration || !Number.isFinite(v.duration)) return
+    lastSample.current = null // a new file (or player) starts with no reading
+    // Where playback is. The length is the file's own (header or ffprobe) when the
+    // server knows it: a converted stream's element only knows how much has loaded
+    // so far, which made a few minutes in look like the end. A conversion of
+    // unknown length saves 0: it resumes, but never counts as finished.
+    const sample = () => {
+      const pos = v.currentTime
+      if (!Number.isFinite(pos)) return null
+      let dur = p.durationSec && p.durationSec > 0 ? p.durationSec : 0
+      if (!dur && !remux) {
+        if (!v.duration || !Number.isFinite(v.duration)) return null
+        dur = v.duration
+      }
+      return { positionSec: dur ? Math.min(pos, dur) : pos, durationSec: dur }
+    }
+    const send = (s: { positionSec: number; durationSec: number } | null, force: boolean) => {
+      if (!s) return
       const now = Date.now()
       if (!force && now - lastSave.current < 10_000) return
       lastSave.current = now
-      save.mutate({ torrentId, fileIndex, positionSec: v.currentTime, durationSec: v.duration })
+      save.mutate({ torrentId, fileIndex, ...s })
+    }
+    const report = (force = false) => {
+      const s = sample()
+      if (s) lastSample.current = s
+      send(s, force)
     }
     const onMeta = () => {
       // A clocked remux already starts at the resume point.
@@ -245,7 +266,10 @@ export default function WatchPage() {
     v.addEventListener('error', onErr)
     window.addEventListener('pagehide', onPause)
     return () => {
-      report(true)
+      // Leaving: the stream, hls.js or the remux clock may already be torn down
+      // (their effects clean up first), so the element's numbers aren't the
+      // film's any more. Save the last reading taken while playing instead.
+      send(lastSample.current, true)
       v.removeEventListener('loadedmetadata', onMeta)
       v.removeEventListener('timeupdate', onTime)
       v.removeEventListener('pause', onPause)
@@ -255,7 +279,7 @@ export default function WatchPage() {
       window.removeEventListener('pagehide', onPause)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [p, clocked, torrentId, fileIndex])
+  }, [p, clocked, remux, torrentId, fileIndex])
 
   if (pb.error) return <ErrorState className="pt-40" error={pb.error} onRetry={() => pb.refetch()} />
 

@@ -125,6 +125,25 @@ type WatchProgress struct {
 	UpdatedAt   time.Time `json:"updatedAt"`
 }
 
+// Finished reports whether the file was watched to the end, Netflix style: the
+// last 5% (at least the last minute) counts, so stopping in the credits does.
+// An unknown duration (0) never finishes.
+func (w *WatchProgress) Finished() bool {
+	if w.DurationSec <= 0 {
+		return false
+	}
+	return w.DurationSec-w.PositionSec <= max(60, w.DurationSec*0.05)
+}
+
+// ResumeAt is where playback picks up again: the saved position, unless the
+// file was barely started (0) or finished (0: start over).
+func (w *WatchProgress) ResumeAt() float64 {
+	if w.PositionSec <= 5 || w.Finished() {
+		return 0
+	}
+	return w.PositionSec
+}
+
 // MetaEntry is a cached provider response.
 type MetaEntry struct {
 	Payload   []byte    `json:"payload"`

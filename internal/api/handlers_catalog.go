@@ -98,7 +98,7 @@ func (s *Server) homeCatalog(ctx context.Context, in *Empty) (*out[HomeCatalog],
 			it := s.itemFromTorrent(ctx, t)
 			fi := wp.FileIndex
 			it.FileIndex = &fi
-			finished := wp.DurationSec > 0 && wp.PositionSec > wp.DurationSec-60
+			finished := wp.Finished()
 			if it.Type == "series" {
 				if se, ep := s.fileEpisode(ctx, t, fi); ep > 0 {
 					if finished {

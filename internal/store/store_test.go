@@ -163,3 +163,25 @@ func TestKV(t *testing.T) {
 		t.Fatal("expired entry kept")
 	}
 }
+
+func TestWatchProgressFinished(t *testing.T) {
+	for _, c := range []struct {
+		pos, dur float64
+		finished bool
+		resume   float64
+	}{
+		{0, 7200, false, 0},       // not started
+		{3, 7200, false, 0},       // barely started: start over
+		{600, 7200, false, 600},   // ten minutes into a film
+		{6900, 7200, true, 0},     // in the credits (last 5%)
+		{1260, 1320, true, 0},     // last minute of an episode
+		{1200, 1320, false, 1200}, // two minutes left
+		{120, 0, false, 120},      // unknown length: resumable, never finished
+		{90, 150, true, 0},        // what a buffered-length duration used to cause
+	} {
+		w := WatchProgress{PositionSec: c.pos, DurationSec: c.dur}
+		if w.Finished() != c.finished || w.ResumeAt() != c.resume {
+			t.Errorf("%v/%v: finished %v resume %v, want %v %v", c.pos, c.dur, w.Finished(), w.ResumeAt(), c.finished, c.resume)
+		}
+	}
+}
