@@ -1,6 +1,6 @@
 import { Button, Dropdown, Label, SearchField, Tooltip, toast } from '@heroui/react'
 import { Download, Film, Home, LogOut, Pencil, Search, Settings, ShieldAlert, Tv, Unplug, Users, X } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { Logo, Monogram } from '@/components/Brand'
 import { ProfileAvatar } from '@/components/Profile'
@@ -36,19 +36,18 @@ function NavSearch() {
   const onSearchPage = loc.pathname === '/search'
   const [open, setOpen] = useState(onSearchPage)
   const [value, setValue] = useState(onSearchPage ? (params.get('magnet') ?? params.get('q') ?? '') : '')
-  const timer = useRef<number | undefined>(undefined)
-  // Without Prowlarr only magnet links work, so don't fire title searches as you type.
+  // Without Prowlarr only magnet links work.
   const canSearch = useProwlarr().data?.connected !== false
   // State resets on entering/leaving /search because the parent keys this component by it.
 
-  const go = (q: string, replace = true) => {
+  const go = (q: string) => {
     const m = parseMagnet(q)
-    if (m) return navigate(magnetHref(m), { replace: replace && onSearchPage })
+    if (m) return navigate(magnetHref(m))
     const type = params.get('type')
     const sp = new URLSearchParams()
     if (q) sp.set('q', q)
     if (type) sp.set('type', type)
-    navigate(`/search?${sp}`, { replace: replace && onSearchPage })
+    navigate(`/search?${sp}`)
   }
 
   if (!open)
@@ -63,17 +62,9 @@ function NavSearch() {
       aria-label={canSearch ? 'Search titles or open a magnet link' : 'Open a magnet link'}
       autoFocus
       value={value}
-      onChange={(v) => {
-        setValue(v)
-        window.clearTimeout(timer.current)
-        // Prowlarr fan-out is expensive — debounce generously.
-        const t = v.trim()
-        if (canSearch ? t.length > 1 : parseMagnet(t)) timer.current = window.setTimeout(() => go(t), canSearch ? 550 : 0)
-      }}
-      onSubmit={(v) => {
-        window.clearTimeout(timer.current)
-        go(v.trim(), false)
-      }}
+      // Typing only edits the box; Enter searches (or opens a magnet link).
+      onChange={setValue}
+      onSubmit={(v) => go(v.trim())}
       onClear={() => setValue('')}
       onBlur={() => !value && !onSearchPage && setOpen(false)}
       className="min-w-0 max-w-72 flex-1 animate-fade-up"
