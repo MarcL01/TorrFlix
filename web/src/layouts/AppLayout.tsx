@@ -1,5 +1,5 @@
 import { Button, Dropdown, Label, SearchField, Tooltip, toast } from '@heroui/react'
-import { Download, Film, Home, LogOut, Pencil, Search, Settings, ShieldAlert, Tv, Unplug, Users } from 'lucide-react'
+import { Download, Film, Home, LogOut, Pencil, Search, Settings, ShieldAlert, Tv, Unplug, Users, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { Logo, Monogram } from '@/components/Brand'
@@ -202,7 +202,11 @@ function UserMenu() {
   )
 }
 
+const HIDE_PROWLARR_BANNER = 'torrflix.hideProwlarrBanner'
+
 function StatusBanners() {
+  // Magnet-only users can dismiss the Prowlarr hint for good (per browser).
+  const [hidePr, setHidePr] = useState(() => localStorage.getItem(HIDE_PROWLARR_BANNER) === '1')
   const { data: sys } = useSystem()
   const { data: pr } = useProwlarr()
   const isOwner = useMe().data?.profile?.isOwner ?? false
@@ -216,8 +220,8 @@ function StatusBanners() {
           VPN interface <code className="rounded bg-black/10 px-1">{iface.name}</code> is down — torrent traffic is paused until it returns.
         </div>
       )}
-      {pr && !pr.connected && loc.pathname !== '/settings' && (
-        <div role="status" className="flex items-center justify-center gap-2 bg-surface-secondary px-4 py-2 text-center text-sm text-foreground/90">
+      {pr && !pr.connected && !hidePr && loc.pathname !== '/settings' && (
+        <div role="status" className="relative flex items-center justify-center gap-2 bg-surface-secondary py-2 pl-4 pr-12 text-center text-sm text-foreground/90">
           <Unplug className="size-4 shrink-0 text-accent" />
           Title search needs Prowlarr. Magnet links work without it.
           {isOwner ? (
@@ -227,6 +231,18 @@ function StatusBanners() {
           ) : (
             <span className="text-foreground/60">Ask the owner to connect it.</span>
           )}
+          <button
+            type="button"
+            aria-label="Dismiss"
+            title="Don’t show this again"
+            onClick={() => {
+              localStorage.setItem(HIDE_PROWLARR_BANNER, '1')
+              setHidePr(true)
+            }}
+            className="absolute right-2 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-full text-foreground/60 transition-colors hover:bg-white/10 hover:text-foreground"
+          >
+            <X className="size-4" />
+          </button>
         </div>
       )}
     </div>

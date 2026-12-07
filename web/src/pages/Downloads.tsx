@@ -1,6 +1,7 @@
-import { Button, Checkbox, CheckboxGroup, Chip, Drawer, Label, Modal, ProgressBar, Tabs, Tooltip } from '@heroui/react'
+import { Button, Checkbox, CheckboxGroup, Chip, Drawer, Label, Modal, ProgressBar, Tabs, Tooltip, toast } from '@heroui/react'
 import {
   Check,
+  Download,
   DownloadCloud,
   FileText,
   FileVideo,
@@ -15,9 +16,11 @@ import {
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { Artwork } from '@/components/Artwork'
+import { MagnetBox } from '@/components/Magnet'
 import { EmptyState, ErrorState } from '@/components/States'
 import {
   isActive,
+  useAddTorrent,
   useDeleteTorrent,
   useIsOwner,
   usePauseTorrent,
@@ -267,6 +270,8 @@ export default function DownloadsPage() {
   const { data, isLoading, error, refetch } = useTorrents()
   const { data: sys } = useSystem()
   const loc = useLocation()
+  const navigate = useNavigate()
+  const add = useAddTorrent()
   const highlight = loc.hash.startsWith('#t') ? Number(loc.hash.slice(2)) : undefined
   const groups = useMemo(() => {
     const all = data ?? []
@@ -317,6 +322,30 @@ export default function DownloadsPage() {
           </div>
         )}
       </div>
+
+      <section aria-label="Add a magnet link" className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl bg-surface p-4 ring-1 ring-white/5">
+        <p className="text-sm font-semibold">Add a magnet link</p>
+        <MagnetBox
+          className="max-w-none flex-1 basis-80"
+          label="Download"
+          icon={Download}
+          isPending={add.isPending}
+          onMagnet={(m, reset) =>
+            add.mutate(
+              { magnet: m.magnet, mode: 'download', ...(m.name && { title: m.name }) },
+              {
+                onSuccess: (t) => {
+                  reset()
+                  setTab(null)
+                  navigate({ hash: `t${t.id}` }, { replace: true })
+                  toast('Download started', { description: t.name || m.name || 'Fetching the file list from peers…', variant: 'success' })
+                },
+                onError: (e) => toast('Couldn’t add the magnet link', { description: e.message, variant: 'danger' }),
+              },
+            )
+          }
+        />
+      </section>
 
       <Tabs selectedKey={tab} onSelectionChange={(k) => setTab(k as Tab)}>
         <Tabs.ListContainer>

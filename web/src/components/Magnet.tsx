@@ -7,8 +7,23 @@ import type { TorrentFile } from '@/data/types'
 import { bytes, cn } from '@/lib/format'
 import { magnetHref, parseMagnet, type ParsedMagnet } from '@/lib/magnet'
 
-/** A standalone "paste a magnet link" field, for when title search isn't available. */
-export function MagnetBox({ className }: { className?: string }) {
+/**
+ * A standalone "paste a magnet link" field. By default it opens the magnet page;
+ * pass onMagnet to do something else (call reset() to clear the field after).
+ */
+export function MagnetBox({
+  className,
+  onMagnet,
+  label = 'Open',
+  icon: Icon = Magnet,
+  isPending,
+}: {
+  className?: string
+  onMagnet?: (m: ParsedMagnet, reset: () => void) => void
+  label?: string
+  icon?: React.ComponentType<{ className?: string }>
+  isPending?: boolean
+}) {
   const navigate = useNavigate()
   const [value, setValue] = useState('')
   const [invalid, setInvalid] = useState(false)
@@ -19,7 +34,8 @@ export function MagnetBox({ className }: { className?: string }) {
         e.preventDefault()
         const m = parseMagnet(value)
         if (!m) return setInvalid(true)
-        navigate(magnetHref(m))
+        if (onMagnet) onMagnet(m, () => setValue(''))
+        else navigate(magnetHref(m))
       }}
     >
       <TextField
@@ -35,9 +51,9 @@ export function MagnetBox({ className }: { className?: string }) {
         <Input placeholder="magnet:?xt=urn:btih:…" className="font-mono text-sm" spellCheck={false} />
         {invalid && <span className="mt-1 block text-left text-xs text-danger">That isn’t a magnet link or info hash.</span>}
       </TextField>
-      <Button type="submit" variant="secondary" isDisabled={!value.trim()}>
-        <Magnet className="size-4" />
-        Open
+      <Button type="submit" variant="secondary" isDisabled={!value.trim() || isPending}>
+        {isPending ? <Spinner size="sm" color="current" /> : <Icon className="size-4" />}
+        {label}
       </Button>
     </Form>
   )

@@ -14,7 +14,7 @@ connections are refused).
 - **Netflix-style browsing**: billboard, rails, continue watching, title pages with episode pickers
 - **Profiles**: a "Who's watching?" picker with optional 4-digit PINs; everyone keeps their own Continue Watching and resume points, downloads are shared
 - **Prowlarr-only search**: connect once, every indexer is discovered and searched; untick the ones you want skipped
-- **Magnet links**: paste a magnet link or info hash into the search box to play or download it; works even without Prowlarr
+- **Magnet links**: paste a magnet link or info hash into the search box to play or download it, or add it on the Downloads page; works even without Prowlarr
 - **Stream or download**: play while downloading, or keep it; the Download button shows live progress and can't be clicked twice
 - **Never seeds**: uploads disabled, inbound peers refused, torrents leave the swarm when complete
 - **VPN kill switch**: optionally bind all torrent traffic to one interface (`wg0`, `tun0`, …); traffic waits while it's down
