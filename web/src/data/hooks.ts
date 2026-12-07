@@ -17,6 +17,7 @@ import type {
   Release,
   ReleaseState,
   SearchResult,
+  TitleLibrary,
   SetupStatus,
   SetupInput,
   SetupResult,
@@ -35,6 +36,7 @@ export const qk = {
   home: ['home'] as const,
   search: (q: string, type: string) => ['search', q, type] as const,
   meta: (type: MetaType, id: string) => ['meta', type, id] as const,
+  library: (type: MetaType, id: string) => ['library', type, id] as const,
   releases: (type: MetaType, id: string, season?: number, episode?: number) =>
     ['releases', type, id, season ?? null, episode ?? null] as const,
   torrents: ['torrents'] as const,
@@ -208,6 +210,14 @@ export const useMeta = (type: MetaType, id: string) =>
     queryKey: qk.meta(type, id),
     queryFn: () => api<MetaDetail>('GET', `/api/meta/${type}/${id}`),
     staleTime: 60 * 60_000,
+  })
+
+/** What the library holds of a title and how far this profile got; always fresh (it changes as you watch). */
+export const useTitleLibrary = (type: MetaType, id: string) =>
+  useQuery({
+    queryKey: qk.library(type, id),
+    queryFn: () => api<TitleLibrary>('GET', `/api/meta/${type}/${id}/library`),
+    refetchOnMount: 'always',
   })
 
 export const useTitleReleases = (type: MetaType, id: string, season?: number, episode?: number, enabled = true) =>

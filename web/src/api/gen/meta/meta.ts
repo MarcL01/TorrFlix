@@ -25,7 +25,8 @@ import type {
   ErrorModel,
   GetMetaReleasesParams,
   MetaDetail,
-  SearchResult
+  SearchResult,
+  TitleLibrary
 } from '../model';
 
 import { apiFetch } from '../../fetcher';
@@ -173,6 +174,133 @@ export function useGetMeta<TData = Awaited<ReturnType<typeof getMeta>>, TError =
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetMetaQueryOptions(type,imdbId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type getMetaLibraryResponse200 = {
+  data: TitleLibrary
+  status: 200
+}
+
+export type getMetaLibraryResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getMetaLibraryResponseSuccess = (getMetaLibraryResponse200) & {
+  headers: Headers;
+};
+export type getMetaLibraryResponseError = (getMetaLibraryResponseDefault) & {
+  headers: Headers;
+};
+
+export type getMetaLibraryResponse = (getMetaLibraryResponseSuccess | getMetaLibraryResponseError)
+
+export const getGetMetaLibraryUrl = (type: 'movie' | 'series',
+    imdbId: string,) => {
+
+
+
+
+  return `/api/meta/${type}/${imdbId}/library`
+}
+
+/**
+ * @summary What the library holds of a title, with the profile's progress
+ */
+export const getMetaLibrary = async (type: 'movie' | 'series',
+    imdbId: string, options?: Parameters<typeof apiFetch>[1]): Promise<getMetaLibraryResponse> => {
+
+  return apiFetch<getMetaLibraryResponse>(getGetMetaLibraryUrl(type,imdbId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetMetaLibraryQueryKey = (type: 'movie' | 'series',
+    imdbId: string,) => {
+    return [
+    `/api/meta/${type}/${imdbId}/library`
+    ] as const;
+    }
+
+
+export const getGetMetaLibraryQueryOptions = <TData = Awaited<ReturnType<typeof getMetaLibrary>>, TError = ErrorModel>(type: 'movie' | 'series',
+    imdbId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMetaLibrary>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMetaLibraryQueryKey(type,imdbId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMetaLibrary>>> = ({ signal }) => getMetaLibrary(type,imdbId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: type !== null && type !== undefined && imdbId !== null && imdbId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMetaLibrary>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetMetaLibraryQueryResult = NonNullable<Awaited<ReturnType<typeof getMetaLibrary>>>
+export type GetMetaLibraryQueryError = ErrorModel
+
+
+/** @summary What the library holds of a title, with the profile's progress */
+export function useGetMetaLibrary<TData = Awaited<ReturnType<typeof getMetaLibrary>>, TError = ErrorModel>(
+ type: 'movie' | 'series',
+    imdbId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMetaLibrary>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getMetaLibrary>>,
+          TError,
+          Awaited<ReturnType<typeof getMetaLibrary>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary What the library holds of a title, with the profile's progress */
+export function useGetMetaLibrary<TData = Awaited<ReturnType<typeof getMetaLibrary>>, TError = ErrorModel>(
+ type: 'movie' | 'series',
+    imdbId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMetaLibrary>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getMetaLibrary>>,
+          TError,
+          Awaited<ReturnType<typeof getMetaLibrary>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary What the library holds of a title, with the profile's progress */
+export function useGetMetaLibrary<TData = Awaited<ReturnType<typeof getMetaLibrary>>, TError = ErrorModel>(
+ type: 'movie' | 'series',
+    imdbId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMetaLibrary>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary What the library holds of a title, with the profile's progress */
+export function useGetMetaLibrary<TData = Awaited<ReturnType<typeof getMetaLibrary>>, TError = ErrorModel>(
+ type: 'movie' | 'series',
+    imdbId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMetaLibrary>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetMetaLibraryQueryOptions(type,imdbId,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

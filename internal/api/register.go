@@ -141,6 +141,7 @@ func (s *Server) Register(api huma.API) {
 	huma.Register(api, op("GET", "/api/catalog/home", "get-home-catalog", tagCatalog, "Home page rows"), s.homeCatalog)
 	huma.Register(api, op("GET", "/api/meta/{type}/{imdbId}", "get-meta", tagMeta, "Title details"), s.getMeta)
 	huma.Register(api, op("GET", "/api/meta/{type}/{imdbId}/releases", "get-meta-releases", tagMeta, "Releases scoped to a title"), s.metaReleases)
+	huma.Register(api, op("GET", "/api/meta/{type}/{imdbId}/library", "get-meta-library", tagMeta, "What the library holds of a title, with the profile's progress"), s.metaLibrary)
 
 	// torrents
 	huma.Register(api, op("POST", "/api/torrents", "add-torrent", tagTorrents, "Add a torrent (idempotent by info hash)"), s.addTorrent)

@@ -43,6 +43,7 @@ type (
 	Episode               = dto.Episode
 	Season                = dto.Season
 	MetaDetail            = dto.MetaDetail
+	TitleLibrary          = dto.TitleLibrary
 	TorrentFile           = dto.TorrentFile
 	Torrent               = dto.Torrent
 	AddTorrentInput       = dto.AddTorrentInput

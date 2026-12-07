@@ -473,6 +473,57 @@
         ],
         "type": "object"
       },
+      "LibraryEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "downloaded": {
+            "description": "the whole file is on disk",
+            "type": "boolean"
+          },
+          "durationSec": {
+            "format": "double",
+            "type": "number"
+          },
+          "episode": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "fileIndex": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "finished": {
+            "description": "watched to (nearly) the end",
+            "type": "boolean"
+          },
+          "positionSec": {
+            "description": "0 when not started",
+            "format": "double",
+            "type": "number"
+          },
+          "season": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "torrentId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "watchedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "torrentId",
+          "fileIndex",
+          "positionSec",
+          "durationSec",
+          "finished",
+          "downloaded"
+        ],
+        "type": "object"
+      },
       "MetaDetail": {
         "additionalProperties": false,
         "properties": {
@@ -493,6 +544,10 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "episode": {
+            "format": "int64",
+            "type": "integer"
           },
           "fileIndex": {
             "format": "int64",
@@ -526,6 +581,11 @@
           },
           "runtime": {
             "type": "string"
+          },
+          "season": {
+            "description": "Continue Watching: the episode being watched",
+            "format": "int64",
+            "type": "integer"
           },
           "seasons": {
             "items": {
@@ -576,6 +636,10 @@
           "description": {
             "type": "string"
           },
+          "episode": {
+            "format": "int64",
+            "type": "integer"
+          },
           "fileIndex": {
             "format": "int64",
             "type": "integer"
@@ -605,6 +669,11 @@
           "rating": {
             "format": "double",
             "type": "number"
+          },
+          "season": {
+            "description": "Continue Watching: the episode being watched",
+            "format": "int64",
+            "type": "integer"
           },
           "torrentId": {
             "format": "int64",
@@ -1485,6 +1554,25 @@
           "name",
           "genres",
           "releases"
+        ],
+        "type": "object"
+      },
+      "TitleLibrary": {
+        "additionalProperties": false,
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryEntry"
+            },
+            "type": "array"
+          },
+          "resume": {
+            "$ref": "#/components/schemas/LibraryEntry",
+            "description": "the most recently watched entry (it may be finished: then the next episode is up)"
+          }
+        },
+        "required": [
+          "entries"
         ],
         "type": "object"
       },
@@ -2570,6 +2658,60 @@
           }
         },
         "summary": "Title details",
+        "tags": [
+          "meta"
+        ]
+      }
+    },
+    "/api/meta/{type}/{imdbId}/library": {
+      "get": {
+        "operationId": "get-meta-library",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "enum": [
+                "movie",
+                "series"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "imdbId",
+            "required": true,
+            "schema": {
+              "pattern": "^tt[0-9]+$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TitleLibrary"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "What the library holds of a title, with the profile's progress",
         "tags": [
           "meta"
         ]
