@@ -50,7 +50,7 @@ export default function ProfilesPage() {
   return (
     <div className="relative min-h-dvh overflow-hidden">
       <div aria-hidden className="pointer-events-none absolute left-1/2 top-1/3 size-[50rem] -translate-x-1/2 -translate-y-1/2 rounded-full bg-brand/10 blur-[160px]" />
-      <header className="relative flex h-16 items-center px-[clamp(1rem,4vw,3.5rem)] lg:h-[4.25rem]">
+      <header className="relative mt-[env(safe-area-inset-top)] flex h-16 items-center px-[clamp(1rem,4vw,3.5rem)] lg:h-[4.25rem]">
         <Logo className="text-[1.85rem] lg:text-[2.1rem]" />
       </header>
 

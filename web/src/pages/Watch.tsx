@@ -372,7 +372,7 @@ export default function WatchPage() {
           </castable-video>
 
           {/* Top chrome */}
-          <div slot="top-chrome" className="flex w-full items-center gap-3 bg-gradient-to-b from-black/80 to-transparent px-4 pb-10 pt-4 sm:px-8">
+          <div slot="top-chrome" className="flex w-full items-center gap-3 bg-gradient-to-b from-black/80 to-transparent px-[max(1rem,env(safe-area-inset-left))] pb-10 pt-[calc(1rem+env(safe-area-inset-top))] sm:px-8">
             <Button isIconOnly variant="ghost" aria-label="Back" className="text-white hover:bg-white/10" onPress={() => navigate(-1)}>
               <ArrowLeft className="size-6" />
             </Button>
@@ -399,7 +399,7 @@ export default function WatchPage() {
           </div>
 
           {/* Bottom chrome */}
-          <div className="w-full bg-gradient-to-t from-black/90 via-black/50 to-transparent px-2 pb-2 pt-16 sm:px-6 sm:pb-4">
+          <div className="w-full bg-gradient-to-t from-black/90 via-black/50 to-transparent px-[max(0.5rem,env(safe-area-inset-left))] pb-[calc(0.5rem+env(safe-area-inset-bottom))] pt-16 sm:px-6 sm:pb-[calc(1rem+env(safe-area-inset-bottom))]">
             <MediaControlBar className="w-full">
               <MediaTimeRange className="h-6 flex-1" />
               <MediaTimeDisplay showDuration remaining className="text-sm tabular-nums" />

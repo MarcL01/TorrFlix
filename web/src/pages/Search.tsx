@@ -154,7 +154,7 @@ export default function SearchPage() {
 
   if (magnet)
     return (
-      <div className="mx-auto max-w-4xl space-y-6 px-[var(--gutter)] pb-20 pt-28">
+      <div className="mx-auto max-w-4xl space-y-6 px-[var(--gutter)] pb-20 pt-[calc(7rem+env(safe-area-inset-top))]">
         <div className="space-y-1">
           <p className="text-sm font-medium text-muted">Open</p>
           <h1 className="text-3xl font-black tracking-tight sm:text-4xl">Magnet link</h1>
@@ -165,7 +165,7 @@ export default function SearchPage() {
 
   const res = search.data
   const page = (
-    <div className={cn('min-w-0 space-y-6', !tv && 'mx-auto max-w-[110rem] px-[var(--gutter)] pb-20 pt-28')}>
+    <div className={cn('min-w-0 space-y-6', !tv && 'mx-auto max-w-[110rem] px-[var(--gutter)] pb-20 pt-[calc(7rem+env(safe-area-inset-top))]')}>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-1">
           <p className="text-sm font-medium text-muted">{q ? 'Results for' : 'Browse'}</p>
@@ -247,7 +247,7 @@ export default function SearchPage() {
   )
   if (!tv) return page
   return (
-    <div className="mx-auto grid max-w-[110rem] items-start gap-8 px-[var(--gutter)] pb-20 pt-28 lg:grid-cols-[20rem_minmax(0,1fr)]">
+    <div className="mx-auto grid max-w-[110rem] items-start gap-8 px-[var(--gutter)] pb-20 pt-[calc(7rem+env(safe-area-inset-top))] lg:grid-cols-[20rem_minmax(0,1fr)]">
       <aside className="space-y-3 lg:sticky lg:top-28">
         <div aria-live="polite" className="flex h-14 items-center gap-0.5 overflow-hidden rounded-lg bg-white/10 px-4 text-2xl font-semibold">
           {draft ? <span className="truncate">{draft}</span> : <span className="text-muted">Search</span>}
