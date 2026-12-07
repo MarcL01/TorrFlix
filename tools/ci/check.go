@@ -9,10 +9,10 @@ import (
 	"strings"
 )
 
-// goTags are the build tags every build and test uses (pure-Go SQLite, no CGo).
-// nosqlite: anacrolix/torrent's cgo SQLite storage (we use the pure-Go modernc
-// driver). nowebtorrent: WebRTC peers, which the engine disables anyway
-// (about 4 MB of pion and OpenTelemetry code).
+// goTags are the build tags every build and test uses (no CGo).
+// nosqlite: anacrolix/torrent's SQLite piece storage, which TorrFlix doesn't use
+// (its database is bbolt). nowebtorrent: WebRTC peers, which the engine disables
+// anyway (about 4 MB of pion and OpenTelemetry code).
 const goTags = "nosqlite,nowebtorrent"
 
 func cmdCheck(args []string) error {

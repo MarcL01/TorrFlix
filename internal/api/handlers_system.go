@@ -8,10 +8,9 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/torrflix/torrflix/ent"
-	entprofile "github.com/torrflix/torrflix/ent/profile"
 	"github.com/torrflix/torrflix/internal/auth"
 	"github.com/torrflix/torrflix/internal/dto"
+	"github.com/torrflix/torrflix/internal/store"
 )
 
 func (s *Server) getHealth(ctx context.Context, in *Empty) (*out[Health], error) {
@@ -36,7 +35,7 @@ func (s *Server) getSystem(ctx context.Context, in *Empty) (*out[SystemInfo], er
 	return &out[SystemInfo]{si}, nil
 }
 
-func toUser(u *ent.User, p *ent.Profile) User {
+func toUser(u *store.User, p *store.Profile) User {
 	return User{ID: u.ID, Username: u.Username, CreatedAt: u.CreatedAt, LastLoginAt: u.LastLoginAt, Profile: toProfilePtr(p)}
 }
 
@@ -54,9 +53,9 @@ func (s *Server) loginResponse(ctx context.Context, username, password string, f
 		return nil, err
 	}
 	res := &loginOut{SetCookie: []http.Cookie{s.Auth.NewCookie(tok, ri.Secure)}}
-	var p *ent.Profile
+	var p *store.Profile
 	if forceOwner {
-		p, _ = s.DB.Profile.Query().Where(entprofile.IsOwner(true)).First(ctx)
+		p, _ = s.DB.Profiles.First(func(p *store.Profile) bool { return p.IsOwner })
 	} else {
 		p = s.Auth.AutoSelect(ctx)
 	}

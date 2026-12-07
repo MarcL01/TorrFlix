@@ -7,15 +7,31 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/torrflix/torrflix/ent/predicate"
-	enttorrent "github.com/torrflix/torrflix/ent/torrent"
-	watchprogress "github.com/torrflix/torrflix/ent/watchprogress"
+	"github.com/torrflix/torrflix/internal/store"
 )
 
 func ioCopy(dst io.Writer, src io.Reader) (int64, error) { return io.Copy(dst, src) }
 
-func watchprogressHasTorrent(id int) predicate.WatchProgress {
-	return watchprogress.HasTorrentWith(enttorrent.ID(id))
+// set changes a stored torrent atomically (read, fn, write in one transaction).
+func (e *Engine) set(id int, fn func(*store.Torrent)) error {
+	_, err := e.db.Torrents.Update(id, func(t *store.Torrent) error { fn(t); return nil })
+	return err
+}
+
+func (e *Engine) setStatus(id int, status string) error {
+	return e.set(id, func(t *store.Torrent) { t.Status = status })
+}
+
+// setState sets the status and the error message together.
+func (e *Engine) setState(id int, status, msg string) error {
+	return e.set(id, func(t *store.Torrent) { t.Status, t.Error = status, msg })
+}
+
+func optString(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }
 
 func someFalse() g.Option[bool] { return g.Some(false) }

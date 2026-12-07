@@ -1,13 +1,14 @@
 package app
 
 import (
-	"context"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/torrflix/torrflix/internal/config"
+	"github.com/torrflix/torrflix/internal/store"
 )
 
 type profileJSON struct {
@@ -117,9 +118,10 @@ func TestProfiles(t *testing.T) {
 	e.problemType(t, "PUT", "/api/profiles/"+itoa(owner.ID), map[string]any{"name": "Nope"}, 403, "owner-only")
 
 	// Progress is per profile.
-	tor, err := e.app.DB.Client.Torrent.Create().SetInfoHash("cccccccccccccccccccccccccccccccccccccccc").SetName("Movie").
-		SetMode("play").SetImdbID("tt1160419").Save(context.Background())
-	if err != nil {
+	imdb := "tt1160419"
+	tor := &store.Torrent{InfoHash: "cccccccccccccccccccccccccccccccccccccccc", Name: "Movie", Mode: store.ModePlay,
+		Status: store.StatusQueued, ImdbID: &imdb, AddedAt: time.Now(), LastAccessedAt: time.Now()}
+	if err := e.app.DB.Torrents.Put(tor); err != nil {
 		t.Fatal(err)
 	}
 	prog := map[string]any{"torrentId": tor.ID, "fileIndex": 0, "positionSec": 100, "durationSec": 1000}
@@ -157,13 +159,13 @@ func TestProfiles(t *testing.T) {
 	}
 	// Deleting a profile removes its progress; the owner cannot be deleted.
 	e.json(t, "POST", "/api/profiles/"+itoa(owner.ID)+"/select", map[string]any{}, 200, nil)
-	if n, _ := e.app.DB.Client.WatchProgress.Query().Count(context.Background()); n != 1 {
+	if n, _ := e.app.DB.Progress.Count(nil); n != 1 {
 		t.Fatalf("expected Daddy's progress row, got %d", n)
 	}
 	e.problemType(t, "DELETE", "/api/profiles/"+itoa(owner.ID), nil, 409, "owner-profile")
 	e.json(t, "DELETE", "/api/profiles/"+itoa(dad.ID), nil, 204, nil)
 	e.problemType(t, "DELETE", "/api/profiles/"+itoa(dad.ID), nil, 404, "")
-	if n, _ := e.app.DB.Client.WatchProgress.Query().Count(context.Background()); n != 0 {
+	if n, _ := e.app.DB.Progress.Count(nil); n != 0 {
 		t.Fatalf("progress should be deleted with the profile, got %d", n)
 	}
 	// Owner can delete torrents (404 for unknown, not 403).

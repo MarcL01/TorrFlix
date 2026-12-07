@@ -4,26 +4,26 @@ import (
 	"testing"
 	"time"
 
-	"github.com/torrflix/torrflix/ent"
 	"github.com/torrflix/torrflix/internal/dto"
+	"github.com/torrflix/torrflix/internal/store"
 )
 
 func TestEpisodeOf(t *testing.T) {
 	two, five := 2, 5
-	pack := &ent.Torrent{Season: &two}
-	single := &ent.Torrent{Season: &two, Episode: &five}
+	pack := &store.Torrent{Season: &two}
+	single := &store.Torrent{Season: &two, Episode: &five}
 	cases := []struct {
-		t      *ent.Torrent
+		t      *store.Torrent
 		name   string
 		videos int
 		se, ep int
 	}{
 		{pack, "Show.S02E03.1080p.WEB.x264.mkv", 10, 2, 3},
 		{pack, "Show - 2x07 - Title.mkv", 10, 2, 7},
-		{pack, "Behind the scenes.mkv", 10, 2, 0},    // an extra: not placed
-		{single, "show.205.hdtv.mkv", 1, 2, 5},       // the torrent says which
-		{single, "Show.S02E05.REPACK.mkv", 1, 2, 5},  // the name agrees
-		{&ent.Torrent{}, "Show.S01E01.mkv", 1, 1, 1}, // no hints at all
+		{pack, "Behind the scenes.mkv", 10, 2, 0},      // an extra: not placed
+		{single, "show.205.hdtv.mkv", 1, 2, 5},         // the torrent says which
+		{single, "Show.S02E05.REPACK.mkv", 1, 2, 5},    // the name agrees
+		{&store.Torrent{}, "Show.S01E01.mkv", 1, 1, 1}, // no hints at all
 	}
 	for _, c := range cases {
 		se, ep := episodeOf(c.t, c.name, c.videos)

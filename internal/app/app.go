@@ -21,7 +21,6 @@ import (
 	"github.com/torrflix/torrflix/internal/api"
 	"github.com/torrflix/torrflix/internal/auth"
 	"github.com/torrflix/torrflix/internal/config"
-	"github.com/torrflix/torrflix/internal/db"
 	"github.com/torrflix/torrflix/internal/dto"
 	"github.com/torrflix/torrflix/internal/engine"
 	"github.com/torrflix/torrflix/internal/events"
@@ -29,6 +28,7 @@ import (
 	"github.com/torrflix/torrflix/internal/netbind"
 	"github.com/torrflix/torrflix/internal/search"
 	"github.com/torrflix/torrflix/internal/settings"
+	"github.com/torrflix/torrflix/internal/store"
 	"github.com/torrflix/torrflix/internal/stream"
 )
 
@@ -37,7 +37,7 @@ type App struct {
 	Cfg     config.Config
 	Version string
 	Log     *slog.Logger
-	DB      *db.DB
+	DB      *store.DB
 	Engine  *engine.Engine
 	Server  *http.Server
 	Addr    net.Addr
@@ -69,17 +69,20 @@ func New(ctx context.Context, cfg config.Config, version string, ui fs.FS, log *
 	if err := os.MkdirAll(cfg.DataDir, 0o755); err != nil {
 		return nil, fmt.Errorf("data_dir: %w", err)
 	}
-	d, err := db.Open(cfg.DataDir)
+	_, statErr := os.Stat(filepath.Join(cfg.DataDir, store.FileName))
+	d, err := store.Open(cfg.DataDir)
 	if err != nil {
 		return nil, err
 	}
 	a.DB = d
-	if err := d.Migrate(ctx, version); err != nil {
-		d.Close()
-		return nil, err
+	if os.IsNotExist(statErr) {
+		if _, err := os.Stat(filepath.Join(cfg.DataDir, "torrflix.db")); err == nil {
+			log.Warn("starting with a new, empty database: accounts, profiles, library and watch progress from the old SQLite torrflix.db are not imported (downloaded files on disk are untouched; add them again to see them in the library). The old file is no longer used and can be deleted.",
+				"database", d.Path)
+		}
 	}
 
-	st := settings.New(d.Client)
+	st := settings.New(d)
 	secret, err := st.Secret(ctx)
 	if err != nil {
 		d.Close()
@@ -89,7 +92,7 @@ func New(ctx context.Context, cfg config.Config, version string, ui fs.FS, log *
 	// folders and VPN interface, so the torrent client stays off until it has.
 	firstRun := false
 	if cfg.Path == "" && cfg.NewPath != "" {
-		n, err := d.Client.User.Query().Count(ctx)
+		n, err := d.Users.Count(nil)
 		if err != nil {
 			d.Close()
 			return nil, err
@@ -100,10 +103,10 @@ func New(ctx context.Context, cfg config.Config, version string, ui fs.FS, log *
 	if firstRun {
 		log.Info("first run: finish setup in the browser to choose folders and network settings", "config", cfg.NewPath)
 	}
-	authSvc := auth.New(d.Client, cfg.Auth.Disabled, cfg.SessionTTL())
+	authSvc := auth.New(d, cfg.Auth.Disabled, cfg.SessionTTL())
 	authSvc.SetSecret(secret)
-	metaSvc := meta.New(d.Client, st, version, filepath.Join(cfg.DataDir, "imgcache"))
-	searchSvc := search.New(d.Client, st, metaSvc, a.Bus, version)
+	metaSvc := meta.New(d, st, version, filepath.Join(cfg.DataDir, "imgcache"))
+	searchSvc := search.New(d, st, metaSvc, a.Bus, version)
 	searchSvc.Cache = search.NewResultCache(filepath.Join(cfg.DataDir, "searches"))
 	a.Meta, a.Search = metaSvc, searchSvc
 	metaSvc.ExtraImageHost = func(ctx context.Context) string {
@@ -125,7 +128,7 @@ func New(ctx context.Context, cfg config.Config, version string, ui fs.FS, log *
 		MaxConnections: cfg.Torrent.MaxConnections, DownloadRateLimit: cfg.DownloadRateLimit(),
 		DHT: cfg.Torrent.DHT, PEX: cfg.Torrent.PEX, UserAgent: "TorrFlix/" + version,
 		ListenHost: cfg.Torrent.ListenHost,
-	}, d.Client, a.Bus, binder, log)
+	}, d, a.Bus, binder, log)
 	if err := eng.Start(ctx); err != nil {
 		d.Close()
 		return nil, err
@@ -140,9 +143,9 @@ func New(ctx context.Context, cfg config.Config, version string, ui fs.FS, log *
 		return nil, fmt.Errorf("listen %s: %w", cfg.Listen, err)
 	}
 	a.ln, a.Addr = ln, ln.Addr()
-	sh := &stream.Handler{Eng: eng, DB: d.Client, Signer: stream.NewSigner(secret), FFmpeg: ff, Log: log,
-		LocalBase: localBase(ln.Addr())}
-	srv := &api.Server{Version: version, Cfg: cfg, DB: d.Client, Auth: authSvc, Settings: st, Search: searchSvc, Meta: metaSvc,
+	sh := &stream.Handler{Eng: eng, DB: d, Signer: stream.NewSigner(secret), FFmpeg: ff, Log: log,
+		LocalBase: localBase(ln.Addr()), ConvertedMax: max(1<<30, cfg.PlaysCacheMax()/4)}
+	srv := &api.Server{Version: version, Cfg: cfg, DB: d, Auth: authSvc, Settings: st, Search: searchSvc, Meta: metaSvc,
 		Eng: eng, Bus: a.Bus, Stream: sh, FFmpeg: ff, BootID: newBootID(), FirstRun: firstRun, Restart: a.RequestRestart}
 	srv.Init()
 

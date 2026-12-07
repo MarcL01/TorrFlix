@@ -5,13 +5,10 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/torrflix/torrflix/ent"
-	entprofile "github.com/torrflix/torrflix/ent/profile"
-	enttorrent "github.com/torrflix/torrflix/ent/torrent"
-	entwatch "github.com/torrflix/torrflix/ent/watchprogress"
 	"github.com/torrflix/torrflix/internal/auth"
 	"github.com/torrflix/torrflix/internal/dto"
 	"github.com/torrflix/torrflix/internal/release"
+	"github.com/torrflix/torrflix/internal/store"
 )
 
 // metaLibrary answers what the library already holds of a title, and how far
@@ -19,25 +16,24 @@ import (
 // torrents they came in), the best copy of a film, and the entry to resume.
 func (s *Server) metaLibrary(ctx context.Context, in *MetaPath) (*out[TitleLibrary], error) {
 	lib := TitleLibrary{Entries: []dto.LibraryEntry{}}
-	rows, err := s.DB.Torrent.Query().Where(enttorrent.ImdbID(in.IMDbID), enttorrent.StatusNEQ("removed")).All(ctx)
+	rows, err := s.DB.Torrents.Filter(func(t *store.Torrent) bool {
+		return t.ImdbID != nil && *t.ImdbID == in.IMDbID && t.Status != store.StatusRemoved
+	})
 	if err != nil {
 		return nil, mapErr(err)
 	}
 	if len(rows) == 0 {
 		return &out[TitleLibrary]{lib}, nil
 	}
-	progress := map[[2]int]*ent.WatchProgress{}
+	progress := map[[2]int]*store.WatchProgress{}
 	if prof := auth.ProfileFrom(ctx); prof != nil {
-		ids := make([]int, len(rows))
-		for i, t := range rows {
-			ids[i] = t.ID
+		ids := map[int]bool{}
+		for _, t := range rows {
+			ids[t.ID] = true
 		}
-		wps, _ := s.DB.WatchProgress.Query().Where(entwatch.HasProfileWith(entprofile.ID(prof.ID)),
-			entwatch.HasTorrentWith(enttorrent.IDIn(ids...))).WithTorrent().All(ctx)
+		wps, _ := s.DB.Progress.Filter(func(w *store.WatchProgress) bool { return w.ProfileID == prof.ID && ids[w.TorrentID] })
 		for _, wp := range wps {
-			if wp.Edges.Torrent != nil {
-				progress[[2]int{wp.Edges.Torrent.ID, wp.FileIndex}] = wp
-			}
+			progress[[2]int{wp.TorrentID, wp.FileIndex}] = wp
 		}
 	}
 
@@ -65,7 +61,7 @@ func (s *Server) metaLibrary(ctx context.Context, in *MetaPath) (*out[TitleLibra
 			}
 			if wp := progress[[2]int{t.ID, f.Index}]; wp != nil {
 				e.PositionSec, e.DurationSec = wp.PositionSec, wp.DurationSec
-				e.Finished = wp.DurationSec > 0 && wp.PositionSec > wp.DurationSec-60
+				e.Finished = wp.Finished()
 				if wp.PositionSec > 5 || e.Finished {
 					at := wp.UpdatedAt
 					e.WatchedAt = &at
@@ -122,7 +118,7 @@ func mainVideos(files []dto.TorrentFile) []dto.TorrentFile {
 
 // episodeOf places a file of a series torrent: by its own name (season packs),
 // else by what the torrent was added for.
-func episodeOf(t *ent.Torrent, name string, videos int) (season, episode int) {
+func episodeOf(t *store.Torrent, name string, videos int) (season, episode int) {
 	r := release.Parse(name)
 	season, episode = r.Season, r.Episode
 	if season == 0 && t.Season != nil {
@@ -135,7 +131,7 @@ func episodeOf(t *ent.Torrent, name string, videos int) (season, episode int) {
 }
 
 // fileEpisode places one file of a torrent (for Continue Watching).
-func (s *Server) fileEpisode(ctx context.Context, t *ent.Torrent, idx int) (season, episode int) {
+func (s *Server) fileEpisode(ctx context.Context, t *store.Torrent, idx int) (season, episode int) {
 	v, err := s.Eng.View(ctx, t.ID)
 	if err != nil {
 		return 0, 0

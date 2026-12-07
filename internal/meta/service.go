@@ -12,10 +12,9 @@ import (
 
 	"golang.org/x/sync/singleflight"
 
-	"github.com/torrflix/torrflix/ent"
-	entmetacache "github.com/torrflix/torrflix/ent/metacache"
 	"github.com/torrflix/torrflix/internal/netbind"
 	"github.com/torrflix/torrflix/internal/settings"
+	"github.com/torrflix/torrflix/internal/store"
 )
 
 // Cache TTLs from the plan.
@@ -27,7 +26,7 @@ const (
 
 // Service is the metadata hub.
 type Service struct {
-	db       *ent.Client
+	cache    *store.KV[store.MetaEntry]
 	settings *settings.Store
 	hc       *http.Client
 	ua       string
@@ -45,9 +44,9 @@ type Service struct {
 }
 
 // New builds the service.
-func New(db *ent.Client, st *settings.Store, version, imgDir string) *Service {
+func New(db *store.DB, st *settings.Store, version, imgDir string) *Service {
 	return &Service{
-		db: db, settings: st, ua: "TorrFlix/" + version, ImgDir: imgDir,
+		cache: db.Meta, settings: st, ua: "TorrFlix/" + version, ImgDir: imgDir,
 		hc:           &http.Client{Timeout: 10 * time.Second, Transport: netbind.PlainTransport()},
 		CinemetaBase: "https://v3-cinemeta.strem.io",
 		TMDBBase:     "https://api.themoviedb.org/3",
@@ -80,7 +79,7 @@ func (s *Service) getJSON(ctx context.Context, url string, hdr map[string]string
 // cached loads key from the DB cache or computes it (deduplicating concurrent calls).
 func cached[T any](ctx context.Context, s *Service, key string, ttl time.Duration, fn func(context.Context) (T, error)) (T, error) {
 	var zero T
-	if row, err := s.db.MetaCache.Query().Where(entmetacache.Key(key), entmetacache.ExpiresAtGT(time.Now())).Only(ctx); err == nil {
+	if row, ok, _ := s.cache.Get(key); ok && row.ExpiresAt.After(time.Now()) {
 		var v T
 		if json.Unmarshal(row.Payload, &v) == nil {
 			return v, nil
@@ -95,14 +94,13 @@ func cached[T any](ctx context.Context, s *Service, key string, ttl time.Duratio
 			return nil, err
 		}
 		if b, err := json.Marshal(v); err == nil {
-			_ = s.db.MetaCache.Create().SetKey(key).SetPayload(b).SetExpiresAt(time.Now().Add(ttl)).
-				OnConflictColumns(entmetacache.FieldKey).UpdateNewValues().Exec(cctx)
+			_ = s.cache.Put(key, store.MetaEntry{Payload: b, ExpiresAt: time.Now().Add(ttl)})
 		}
 		return v, nil
 	})
 	if err != nil {
 		// Serve stale on upstream failure.
-		if row, e2 := s.db.MetaCache.Query().Where(entmetacache.Key(key)).Only(ctx); e2 == nil {
+		if row, ok, _ := s.cache.Get(key); ok {
 			var v T
 			if json.Unmarshal(row.Payload, &v) == nil {
 				return v, nil
@@ -114,6 +112,7 @@ func cached[T any](ctx context.Context, s *Service, key string, ttl time.Duratio
 }
 
 // PurgeExpired deletes expired cache rows.
-func (s *Service) PurgeExpired(ctx context.Context) {
-	_, _ = s.db.MetaCache.Delete().Where(entmetacache.ExpiresAtLT(time.Now().Add(-24 * time.Hour))).Exec(ctx)
+func (s *Service) PurgeExpired(context.Context) {
+	cut := time.Now().Add(-24 * time.Hour)
+	_, _ = s.cache.DeleteWhere(func(_ string, e store.MetaEntry) bool { return e.ExpiresAt.Before(cut) })
 }

@@ -24,6 +24,9 @@ main{max-width:34rem;padding:2rem}code{background:#1c1c24;padding:.15rem .4rem;b
 // SPAHandler serves the embedded UI with an index.html fallback for client routes and
 // immutable caching for hashed assets. The build stores text assets gzipped
 // (x.js as x.js.gz): those bytes go out as they are, with Content-Encoding.
+// The web app manifest; not in Go's built-in table (nor every /etc/mime.types).
+func init() { _ = mime.AddExtensionType(".webmanifest", "application/manifest+json") }
+
 func SPAHandler(dist fs.FS) http.Handler {
 	fileServer := http.FileServerFS(dist)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

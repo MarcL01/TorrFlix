@@ -10,7 +10,10 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,12 +30,17 @@ import (
 // from a running ffmpeg remux by the time stamp of each fragment. A request far
 // from what ffmpeg is producing restarts it there; ffmpeg is paused when it gets
 // too far ahead of playback, and sessions nobody asks for are stopped.
+//
+// Finished segments are also written to the streaming cache on disk, so going
+// back (or watching again later) is served from there without ffmpeg.
 
 const (
 	hlsTarget = 6.0              // seconds per segment (cut on the keyframe nearest to it when copying)
-	hlsAhead  = 8                // segments ffmpeg may run ahead of the newest request
-	hlsKeep   = 3                // segments kept behind it
-	hlsIdle   = 2 * time.Minute  // sessions idle this long are stopped
+	hlsAhead  = 8                // segments ffmpeg may run ahead of the newest request (no disk cache)
+	hlsKeep   = 3                // segments kept in memory behind it
+	hlsIdle   = 2 * time.Minute  // sessions idle this long are stopped…
+	hlsFinish = 30 * time.Minute // …unless they are still copying the file into the cache
+	hlsLook   = 100              // segments looked ahead for a hole to fill while serving from the cache
 	hlsWait   = 90 * time.Second // longest a request waits for its segment
 	hlsMax    = 6                // concurrent sessions
 )
@@ -134,6 +142,8 @@ type hlsSession struct {
 	ffmpeg   string                                          // ffmpeg binary
 	launch   func(ctx context.Context, p *hlsProducer) error // runs a producer (replaced in tests)
 	onFailed func(err error, stderr string)
+	dir      string       // on-disk segment cache ("" = none)
+	unsaved  map[int]bool // segments still being written to dir (kept in memory until then)
 
 	mu      sync.Mutex
 	changed chan struct{}
@@ -146,10 +156,96 @@ type hlsSession struct {
 }
 
 func newHLSSession(key hlsKey, info ProbeInfo) *hlsSession {
-	s := &hlsSession{key: key, info: info, changed: make(chan struct{}), segs: map[int][]byte{}, lastUse: time.Now()}
+	s := &hlsSession{key: key, info: info, changed: make(chan struct{}), segs: map[int][]byte{}, unsaved: map[int]bool{}, lastUse: time.Now()}
 	s.bounds = hlsPlan(info.Duration, info.Keyframes, key.mode != VideoH264)
 	s.launch = s.runFFmpeg
 	return s
+}
+
+// useDisk sets up the on-disk segment cache in dir. Segments of an older plan
+// (another TorrFlix version, other keyframes) are thrown away.
+func (s *hlsSession) useDisk(dir string) {
+	plan := fmt.Sprintf("v1 %s aac=%v %v\n", s.key.mode, s.info.Audio != "aac", s.bounds)
+	if old, err := os.ReadFile(filepath.Join(dir, "plan")); err != nil || string(old) != plan {
+		_ = os.RemoveAll(dir)
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return
+	}
+	if err := os.WriteFile(filepath.Join(dir, "plan"), []byte(plan), 0o644); err != nil {
+		return
+	}
+	now := time.Now()
+	_ = os.Chtimes(dir, now, now) // last used, for pruning
+	s.dir = dir
+}
+
+func (s *hlsSession) diskName(n int) string {
+	if n < 0 {
+		return "init.mp4"
+	}
+	return strconv.Itoa(n) + ".m4s"
+}
+
+// fromDisk reads segment n (-1: the init segment) from the disk cache.
+func (s *hlsSession) fromDisk(n int) ([]byte, bool) {
+	if s.dir == "" {
+		return nil, false
+	}
+	b, err := os.ReadFile(filepath.Join(s.dir, s.diskName(n)))
+	return b, err == nil && len(b) > 0
+}
+
+// onDisk reports whether segment n is in the disk cache.
+func (s *hlsSession) onDisk(n int) bool {
+	if s.dir == "" {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(s.dir, s.diskName(n)))
+	return err == nil
+}
+
+// writeSegment stores a segment file atomically (never half written).
+func writeSegment(dir, name string, b []byte) {
+	final := filepath.Join(dir, name)
+	if _, err := os.Stat(final); err == nil {
+		return
+	}
+	tmp := final + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		_ = os.Remove(tmp)
+		return
+	}
+	if err := os.Rename(tmp, final); err != nil {
+		_ = os.Remove(tmp)
+	}
+}
+
+// toDisk writes a finished segment (-1: init) to the disk cache in the background.
+func (s *hlsSession) toDisk(n int, b []byte) {
+	if s.dir == "" {
+		return
+	}
+	dir, name := s.dir, s.diskName(n)
+	go writeSegment(dir, name, b)
+}
+
+// keep files a finished segment: in memory, and in the disk cache, where it
+// stays in memory until written. Call with mu held.
+func (s *hlsSession) keep(n int, b []byte) {
+	s.segs[n] = b
+	if s.dir == "" {
+		return
+	}
+	s.unsaved[n] = true
+	dir, name := s.dir, s.diskName(n)
+	go func() {
+		writeSegment(dir, name, b)
+		s.mu.Lock()
+		delete(s.unsaved, n)
+		s.evict()
+		s.mu.Unlock()
+	}()
 }
 
 // broadcast wakes everyone waiting for a change. Call with mu held.
@@ -172,7 +268,7 @@ func (s *hlsSession) start(n int) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if s.prod == p && p.buf != nil && (err == nil || errors.Is(err, io.EOF)) {
-			s.segs[p.cur] = p.buf // the last segment ends with the stream
+			s.keep(p.cur, p.buf) // the last segment ends with the stream
 			p.next, p.buf = p.cur+1, nil
 		}
 		p.done = true
@@ -232,20 +328,65 @@ func (s *hlsSession) segment(ctx context.Context, n int) ([]byte, error) {
 	}
 	s.mu.Lock()
 	s.want = n
+	s.lastUse = time.Now()
 	s.evict()
 	s.broadcast() // let a paused producer continue
+	b, ok := s.segs[n]
+	if ok {
+		s.fillAfter(n)
+	}
 	s.mu.Unlock()
-	return s.await(ctx, n, func() ([]byte, bool) { b, ok := s.segs[n]; return b, ok })
+	if ok {
+		return b, nil
+	}
+	if b, ok := s.fromDisk(n); ok {
+		s.mu.Lock()
+		s.fillAfter(n)
+		s.mu.Unlock()
+		return b, nil // converted before: no ffmpeg needed
+	}
+	return s.await(ctx, n, func() ([]byte, bool) {
+		if b, ok := s.segs[n]; ok {
+			return b, true
+		}
+		return s.fromDisk(n) // made, and already moved out of memory
+	})
 }
 
 func (s *hlsSession) initSegment(ctx context.Context) ([]byte, error) {
+	s.mu.Lock()
+	if s.init == nil {
+		if b, ok := s.fromDisk(-1); ok {
+			s.init = b
+		}
+	}
+	s.mu.Unlock()
 	return s.await(ctx, s.want, func() ([]byte, bool) { return s.init, s.init != nil })
+}
+
+// fillAfter keeps the cache filling while the player is served from it: with
+// ffmpeg idle, it starts at the first segment missing after n, so playback
+// doesn't run into the hole. Call with mu held.
+func (s *hlsSession) fillAfter(n int) {
+	if s.dir == "" || (s.prod != nil && !s.prod.done) {
+		return
+	}
+	for m := n + 1; m < len(s.bounds) && m <= n+hlsLook; m++ {
+		if _, ok := s.segs[m]; ok || s.onDisk(m) {
+			continue
+		}
+		if s.prod != nil && s.prod.err != nil && s.prod.from == m {
+			return // that failed already; the player's own request will retry
+		}
+		s.start(m)
+		return
+	}
 }
 
 // evict drops segments far from the newest request. Call with mu held.
 func (s *hlsSession) evict() {
 	for n := range s.segs {
-		if n < s.want-hlsKeep || n > s.want+hlsAhead+2 {
+		if (n < s.want-hlsKeep || n > s.want+hlsAhead+2) && !s.unsaved[n] {
 			delete(s.segs, n)
 		}
 	}
@@ -316,6 +457,7 @@ func (s *hlsSession) consume(ctx context.Context, p *hlsProducer, r io.Reader) e
 			s.mu.Lock()
 			if s.init == nil {
 				s.init = initBuf
+				s.toDisk(-1, initBuf)
 				s.broadcast()
 			}
 			s.mu.Unlock()
@@ -350,14 +492,34 @@ func (s *hlsSession) add(ctx context.Context, p *hlsProducer, seg int, frag []by
 	}
 	if seg > p.cur {
 		if p.buf != nil {
-			s.segs[p.cur] = p.buf
+			s.keep(p.cur, p.buf)
 			s.evict()
 			s.broadcast()
 		}
 		p.cur, p.next, p.buf = seg, seg, nil
+		// Reached what an earlier run already converted: carry on after it
+		// instead of converting it again.
+		if s.onDisk(seg) {
+			m := seg
+			for m < len(s.bounds) && s.onDisk(m) {
+				m++
+			}
+			if m >= len(s.bounds) {
+				p.cancel() // the rest of the file is cached
+				return context.Canceled
+			}
+			if m-seg >= 2 {
+				s.start(m)
+				return context.Canceled
+			}
+		}
 	}
 	p.buf = append(p.buf, frag...)
-	for s.prod == p && p.next > s.want+hlsAhead {
+	// Without a disk cache, ffmpeg waits when it is far enough ahead of the
+	// player (memory). With one, it converts the whole file into the cache as
+	// fast as the torrent delivers, so the player finds segments ready and
+	// seeking around is served from disk.
+	for s.prod == p && s.dir == "" && p.next > s.want+hlsAhead {
 		ch := s.changed
 		s.mu.Unlock()
 		select {
@@ -458,7 +620,7 @@ type hlsSessions struct {
 	reap sync.Once
 }
 
-func (h *Handler) hlsSession(key hlsKey, info ProbeInfo) *hlsSession {
+func (h *Handler) hlsSession(key hlsKey, info ProbeInfo, infoHash string) *hlsSession {
 	hs := &h.hls
 	hs.reap.Do(func() { go h.reapHLS() })
 	hs.mu.Lock()
@@ -480,6 +642,9 @@ func (h *Handler) hlsSession(key hlsKey, info ProbeInfo) *hlsSession {
 		delete(hs.m, oldest.key)
 	}
 	s := newHLSSession(key, info)
+	if root := h.convertedRoot(); root != "" && infoHash != "" {
+		s.useDisk(filepath.Join(root, infoHash, fmt.Sprintf("%d-%s", key.idx, key.mode)))
+	}
 	tok := h.Signer.Sign(Claims{TorrentID: key.tid, FileIndex: key.idx, Expires: time.Now().Add(TokenTTL)})
 	s.input = fmt.Sprintf("%s/s/%s/media", h.LocalBase, tok)
 	s.ffmpeg = h.FFmpeg.Path
@@ -493,18 +658,102 @@ func (h *Handler) hlsSession(key hlsKey, info ProbeInfo) *hlsSession {
 func (h *Handler) reapHLS() {
 	t := time.NewTicker(30 * time.Second)
 	defer t.Stop()
-	for range t.C {
+	for n := 0; ; n++ {
+		<-t.C
 		h.hls.mu.Lock()
+		active := map[string]bool{}
 		for k, s := range h.hls.m {
 			s.mu.Lock()
-			idle := time.Since(s.lastUse) > hlsIdle
+			since := time.Since(s.lastUse)
+			// Copying into the cache is cheap: let it finish the file (for a
+			// while) after the player went away. Converting to H.264 isn't.
+			copying := s.dir != "" && s.key.mode != VideoH264 && s.prod != nil && !s.prod.done
+			idle := since > hlsIdle && !(copying && since < hlsFinish)
 			s.mu.Unlock()
 			if idle {
 				s.stop()
 				delete(h.hls.m, k)
 			}
+			if s.dir != "" {
+				now := time.Now()
+				_ = os.Chtimes(s.dir, now, now)
+				if !idle {
+					active[s.dir] = true
+				}
+			}
 		}
 		h.hls.mu.Unlock()
+		if n%10 == 0 {
+			pruneConverted(h.convertedRoot(), h.convertedMax(), active)
+		}
+	}
+}
+
+// ConvertedMaxDefault caps the on-disk cache of converted segments when
+// Handler.ConvertedMax is unset.
+const ConvertedMaxDefault = 4 << 30
+
+func (h *Handler) convertedRoot() string {
+	if h.Eng == nil {
+		return ""
+	}
+	return h.Eng.ConvertedDir()
+}
+
+func (h *Handler) convertedMax() int64 {
+	if h.ConvertedMax > 0 {
+		return h.ConvertedMax
+	}
+	return ConvertedMaxDefault
+}
+
+// pruneConverted deletes the least recently used converted files (one
+// <infohash>/<file>-<mode> folder at a time) until the cache fits in max.
+func pruneConverted(root string, max int64, active map[string]bool) {
+	if root == "" {
+		return
+	}
+	type entry struct {
+		dir  string
+		size int64
+		used time.Time
+	}
+	var all []entry
+	var total int64
+	torrents, _ := os.ReadDir(root)
+	for _, t := range torrents {
+		files, _ := os.ReadDir(filepath.Join(root, t.Name()))
+		if len(files) == 0 {
+			_ = os.Remove(filepath.Join(root, t.Name()))
+		}
+		for _, f := range files {
+			dir := filepath.Join(root, t.Name(), f.Name())
+			st, err := os.Stat(dir)
+			if err != nil || !st.IsDir() {
+				continue
+			}
+			e := entry{dir: dir, used: st.ModTime()}
+			segs, _ := os.ReadDir(dir)
+			for _, sg := range segs {
+				if i, err := sg.Info(); err == nil {
+					e.size += i.Size()
+				}
+			}
+			all = append(all, e)
+			total += e.size
+		}
+	}
+	sort.Slice(all, func(i, j int) bool { return all[i].used.Before(all[j].used) })
+	for _, e := range all {
+		if total <= max {
+			return
+		}
+		if active[e.dir] {
+			continue
+		}
+		if os.RemoveAll(e.dir) == nil {
+			total -= e.size
+		}
 	}
 }
 
@@ -544,7 +793,7 @@ func (h *Handler) hlsServe(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "the file's duration or keyframes are unknown; HLS isn't available for it", http.StatusConflict)
 		return
 	}
-	s := h.hlsSession(hlsKey{c.TorrentID, c.FileIndex, mode}, info)
+	s := h.hlsSession(hlsKey{c.TorrentID, c.FileIndex, mode}, info, v.InfoHash)
 	file := r.PathValue("file")
 	switch {
 	case file == "index.m3u8":

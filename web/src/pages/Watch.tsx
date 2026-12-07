@@ -27,7 +27,7 @@ import { usePlayback, useSaveProgress, useTorrent } from '@/data/hooks'
 import type { Playback } from '@/data/types'
 import { cn, pct, speed } from '@/lib/format'
 import { attachMseStream, mseSupports, needsMse } from '@/lib/mse'
-import { attachHlsJs, packagePath } from '@/lib/package'
+import { attachHlsJs, isHlsNetworkError, packagePath } from '@/lib/package'
 import { attachRemuxClock, canPlayHls, remuxMime, remuxSrc, videoMode } from '@/lib/remux'
 import { Marquee } from '@/components/Marquee'
 
@@ -117,6 +117,9 @@ function Unplayable({ p, reason }: { p: Playback; reason: string }) {
   )
 }
 
+/** hls.js plays through MediaSource; H.264 there is the baseline. */
+const hlsJsOk = () => typeof window.MediaSource !== 'undefined' && MediaSource.isTypeSupported('video/mp4; codecs="avc1.42E01E"')
+
 export default function WatchPage() {
   const params = useParams()
   const torrentId = Number(params.torrentId)
@@ -129,6 +132,7 @@ export default function WatchPage() {
   const [waiting, setWaiting] = useState(true)
   const [failed, setFailed] = useState(false)
   const lastSave = useRef(0)
+  const lastSample = useRef<{ positionSec: number; durationSec: number } | null>(null)
 
   // ?from=start (the title page's "Start over") ignores the saved position.
   const [search] = useSearchParams()
@@ -140,17 +144,22 @@ export default function WatchPage() {
   // Safari/iOS, hls.js elsewhere. Full timeline, seeking, original audio.
   const [pkgFailed, setPkgFailed] = useState(false)
   const pkg = useMemo(() => (p && !p.browserPlayable && !pkgFailed ? packagePath(p, webkit) : undefined), [p, webkit, pkgFailed])
-  // The rest go through the ffmpeg remux, one of three ways:
-  //  - HLS (Safari/iOS, natively): a VOD playlist with the whole timeline, seeking and AirPlay.
-  //  - MSE (Safari/iOS when HLS isn't offered): the live stream fed through a MediaSource.
+  // The rest go through ffmpeg, preferably as HLS: a VOD playlist of segments
+  // with the whole timeline, natively on Safari/iOS (AirPlay too) and through
+  // hls.js elsewhere. A seek keeps the picture until the new part is ready,
+  // what loaded stays buffered, and the server keeps converted segments, so
+  // going back is instant. Without HLS it is the live remux:
+  //  - MSE (Safari/iOS): the live stream fed through a MediaSource.
   //  - a plain live stream (other browsers).
-  // The last two show the whole timeline when the duration is known and seek by
+  // Those show the whole timeline when the duration is known and seek by
   // restarting the remux at `start` (see attachRemuxClock).
   const remux = !!p && !p.browserPlayable && !pkg && !!p.remuxUrl
-  const hlsOk = remux && webkit && !!p.hlsUrl && canPlayHls()
+  const [hlsFailed, setHlsFailed] = useState(false)
+  const hlsWay = !remux || !p?.hlsUrl || hlsFailed ? undefined : webkit ? (canPlayHls() ? 'native' : undefined) : hlsJsOk() ? 'hlsjs' : undefined
   const [forceH264, setForceH264] = useState(false)
-  const mode = remux ? (forceH264 ? 'h264' : videoMode(p, hlsOk ? undefined : webkit ? mseSupports : undefined)) : undefined
-  const viaHls = hlsOk && (mode === 'h264' || !!p.hlsCopy)
+  const mode = remux ? (forceH264 ? 'h264' : videoMode(p, hlsWay === 'native' ? undefined : webkit || hlsWay ? mseSupports : undefined)) : undefined
+  const viaHls = !!hlsWay && (mode === 'h264' || !!p?.hlsCopy)
+  const viaHlsJs = viaHls && hlsWay === 'hlsjs'
   const viaMse = remux && webkit && !viaHls
   const clocked = remux && !viaHls && !!p.durationSec
   const [seekTo, setSeekTo] = useState<number | null>(null)
@@ -168,10 +177,10 @@ export default function WatchPage() {
   const offset = useRef(0)
   const keepPaused = useRef(false)
   const resumed = useRef(false)
-  const fallback = useRef<() => boolean>(() => false)
+  const fallback = useRef<(e?: unknown) => boolean>(() => false)
   useLayoutEffect(() => {
     offset.current = start
-    fallback.current = () => {
+    fallback.current = (e) => {
       if (pkg) {
         // The device turned the original codecs down after all: try ffmpeg.
         const t = videoRef.current?.currentTime || null
@@ -180,9 +189,17 @@ export default function WatchPage() {
         setPkgFailed(true)
         return true
       }
-      if (!remux || mode === 'h264') return false
-      // Copied video the browser turned down after all: convert it instead.
+      if (!remux) return false
       const t = videoRef.current?.currentTime ?? start
+      if (viaHls && (mode === 'h264' || isHlsNetworkError(e))) {
+        // The server's HLS doesn't load: fall back to the live remux (clocked,
+        // as HLS is only offered when the duration is known).
+        setSeekTo(t)
+        setHlsFailed(true)
+        return true
+      }
+      if (mode === 'h264') return false
+      // Copied video the browser turned down after all: convert it instead.
       if (clocked) setSeekTo(t)
       else pendingSeek.current = t
       setForceH264(true)
@@ -202,9 +219,12 @@ export default function WatchPage() {
 
   useEffect(() => {
     const v = videoRef.current
-    if (!v || pkg !== 'hlsjs' || !src) return
-    return attachHlsJs(v, src, () => fallback.current() || setFailed(true))
-  }, [pkg, src])
+    if (!v || !src || !(pkg === 'hlsjs' || viaHlsJs)) return
+    // Load from where playback starts, not from the beginning and then jump.
+    const at = pendingSeek.current ?? (!resumed.current && p?.resumeAt && p.durationSec && p.resumeAt < p.durationSec - 30 ? p.resumeAt : undefined)
+    return attachHlsJs(v, src, (e) => fallback.current(e) || setFailed(true), { converted: viaHlsJs, startPosition: at })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pkg, viaHlsJs, src])
 
   useEffect(() => {
     const v = videoRef.current
@@ -215,12 +235,32 @@ export default function WatchPage() {
   useEffect(() => {
     const v = videoRef.current
     if (!v || !p) return
-    const report = (force = false) => {
-      if (!v.duration || !Number.isFinite(v.duration)) return
+    lastSample.current = null // a new file (or player) starts with no reading
+    // Where playback is. The length is the file's own (header or ffprobe) when the
+    // server knows it: a converted stream's element only knows how much has loaded
+    // so far, which made a few minutes in look like the end. A conversion of
+    // unknown length saves 0: it resumes, but never counts as finished.
+    const sample = () => {
+      const pos = v.currentTime
+      if (!Number.isFinite(pos)) return null
+      let dur = p.durationSec && p.durationSec > 0 ? p.durationSec : 0
+      if (!dur && !remux) {
+        if (!v.duration || !Number.isFinite(v.duration)) return null
+        dur = v.duration
+      }
+      return { positionSec: dur ? Math.min(pos, dur) : pos, durationSec: dur }
+    }
+    const send = (s: { positionSec: number; durationSec: number } | null, force: boolean) => {
+      if (!s) return
       const now = Date.now()
       if (!force && now - lastSave.current < 10_000) return
       lastSave.current = now
-      save.mutate({ torrentId, fileIndex, positionSec: v.currentTime, durationSec: v.duration })
+      save.mutate({ torrentId, fileIndex, ...s })
+    }
+    const report = (force = false) => {
+      const s = sample()
+      if (s) lastSample.current = s
+      send(s, force)
     }
     const onMeta = () => {
       // A clocked remux already starts at the resume point.
@@ -245,7 +285,10 @@ export default function WatchPage() {
     v.addEventListener('error', onErr)
     window.addEventListener('pagehide', onPause)
     return () => {
-      report(true)
+      // Leaving: the stream, hls.js or the remux clock may already be torn down
+      // (their effects clean up first), so the element's numbers aren't the
+      // film's any more. Save the last reading taken while playing instead.
+      send(lastSample.current, true)
       v.removeEventListener('loadedmetadata', onMeta)
       v.removeEventListener('timeupdate', onTime)
       v.removeEventListener('pause', onPause)
@@ -255,7 +298,39 @@ export default function WatchPage() {
       window.removeEventListener('pagehide', onPause)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [p, clocked, torrentId, fileIndex])
+  }, [p, clocked, remux, torrentId, fileIndex])
+
+  // The seek bar shows every buffered stretch, not only the one under the
+  // playhead (all media-chrome draws), so what loaded ahead stays visible after
+  // jumping back. index.css paints --tf-buffered over the whole track.
+  useEffect(() => {
+    const v = videoRef.current
+    const bar = v?.closest('media-controller')?.querySelector<HTMLElement>('media-time-range')
+    if (!v || !bar || !p) return
+    let queued = false
+    const draw = () => {
+      queued = false
+      const d = p.durationSec || v.duration
+      if (!d || !Number.isFinite(d)) return
+      const b = v.buffered
+      const stops: string[] = []
+      for (let i = 0; i < b.length; i++) {
+        const from = ((b.start(i) / d) * 100).toFixed(2)
+        const to = ((Math.min(b.end(i), d) / d) * 100).toFixed(2)
+        stops.push(`transparent ${from}%, var(--media-time-range-buffered-color) ${from}% ${to}%, transparent ${to}%`)
+      }
+      bar.style.setProperty('--tf-buffered', stops.length ? `linear-gradient(to right, ${stops.join(', ')})` : 'none')
+    }
+    const later = () => {
+      if (queued) return
+      queued = true
+      requestAnimationFrame(draw)
+    }
+    const events = ['progress', 'timeupdate', 'seeking', 'durationchange', 'emptied']
+    events.forEach((e) => v.addEventListener(e, later))
+    draw()
+    return () => events.forEach((e) => v.removeEventListener(e, later))
+  }, [p])
 
   if (pb.error) return <ErrorState className="pt-40" error={pb.error} onRetry={() => pb.refetch()} />
 
@@ -276,7 +351,7 @@ export default function WatchPage() {
           <castable-video
             slot="media"
             ref={videoRef}
-            src={viaMse || pkg === 'hlsjs' ? undefined : src}
+            src={viaMse || pkg === 'hlsjs' || viaHlsJs ? undefined : src}
             cast-src={abs(p.castUrl)}
             cast-content-type={p.mime}
             poster={p.background}
@@ -297,7 +372,7 @@ export default function WatchPage() {
           </castable-video>
 
           {/* Top chrome */}
-          <div slot="top-chrome" className="flex w-full items-center gap-3 bg-gradient-to-b from-black/80 to-transparent px-4 pb-10 pt-4 sm:px-8">
+          <div slot="top-chrome" className="flex w-full items-center gap-3 bg-gradient-to-b from-black/80 to-transparent px-[max(1rem,env(safe-area-inset-left))] pb-10 pt-[calc(1rem+env(safe-area-inset-top))] sm:px-8">
             <Button isIconOnly variant="ghost" aria-label="Back" className="text-white hover:bg-white/10" onPress={() => navigate(-1)}>
               <ArrowLeft className="size-6" />
             </Button>
@@ -324,7 +399,7 @@ export default function WatchPage() {
           </div>
 
           {/* Bottom chrome */}
-          <div className="w-full bg-gradient-to-t from-black/90 via-black/50 to-transparent px-2 pb-2 pt-16 sm:px-6 sm:pb-4">
+          <div className="w-full bg-gradient-to-t from-black/90 via-black/50 to-transparent px-[max(0.5rem,env(safe-area-inset-left))] pb-[calc(0.5rem+env(safe-area-inset-bottom))] pt-16 sm:px-6 sm:pb-[calc(1rem+env(safe-area-inset-bottom))]">
             <MediaControlBar className="w-full">
               <MediaTimeRange className="h-6 flex-1" />
               <MediaTimeDisplay showDuration remaining className="text-sm tabular-nums" />

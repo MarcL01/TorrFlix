@@ -270,7 +270,7 @@ export function AppLayout() {
     <div className="relative min-h-dvh pb-20 sm:pb-0" style={{ ['--gutter' as string]: 'clamp(1rem, 4vw, 3.5rem)' }}>
       <header
         className={cn(
-          'fixed inset-x-0 top-0 z-50 transition-[background-color,box-shadow] duration-500',
+          'fixed inset-x-0 top-0 z-50 pt-[env(safe-area-inset-top)] transition-[background-color,box-shadow] duration-500',
           scrolled ? 'bg-background/95 shadow-lg shadow-black/30 backdrop-blur-md' : 'bg-gradient-to-b from-black/80 via-black/40 to-transparent',
         )}
       >

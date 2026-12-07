@@ -193,7 +193,7 @@ export default function TitlePage() {
         <Artwork src={d.background ?? d.poster} alt="" eager className="absolute inset-0 size-full" />
         <div className="fade-left absolute inset-0" />
         <div className="fade-bottom absolute inset-x-0 bottom-0 h-3/5" />
-        <Button isIconOnly variant="ghost" aria-label="Back" onPress={() => navigate(-1)} className="absolute left-[var(--gutter)] top-20 z-10 bg-black/40 text-white backdrop-blur lg:top-24">
+        <Button isIconOnly variant="ghost" aria-label="Back" onPress={() => navigate(-1)} className="absolute left-[var(--gutter)] top-[calc(5rem+env(safe-area-inset-top))] z-10 bg-black/40 text-white backdrop-blur lg:top-[calc(6rem+env(safe-area-inset-top))]">
           <ArrowLeft className="size-5" />
         </Button>
         {/* pt clears the fixed nav + back button so tall content never slides under them on phones */}

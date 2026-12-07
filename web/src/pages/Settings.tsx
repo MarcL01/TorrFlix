@@ -505,7 +505,7 @@ export default function SettingsPage() {
   const asked = params.get('tab') as Tab | null
   const tab = asked && tabs.some((t) => t.id === asked) ? asked : tabs[0].id
   return (
-    <div className="mx-auto max-w-5xl space-y-6 px-[var(--gutter)] pb-20 pt-28">
+    <div className="mx-auto max-w-5xl space-y-6 px-[var(--gutter)] pb-20 pt-[calc(7rem+env(safe-area-inset-top))]">
       <h1 className="text-3xl font-black tracking-tight sm:text-4xl">Settings</h1>
       <Tabs selectedKey={tab} onSelectionChange={(k) => setParams({ tab: String(k) }, { replace: true })}>
         <Tabs.ListContainer>

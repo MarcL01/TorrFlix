@@ -119,7 +119,7 @@ func TestFirstRunSetupWithoutSignIn(t *testing.T) {
 	// Setup can't run twice, and the setup-only endpoints close.
 	e.problemType(t, "GET", "/api/setup/interfaces", nil, 409, "setup-complete")
 	var list []profileJSON
-	if n, _ := e.app.DB.Client.Profile.Query().Count(t.Context()); n != 1 {
+	if n, _ := e.app.DB.Profiles.Count(nil); n != 1 {
 		t.Fatalf("owner profile not created: %d %v", n, list)
 	}
 }

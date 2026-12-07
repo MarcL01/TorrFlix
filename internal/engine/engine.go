@@ -21,10 +21,10 @@ import (
 	"github.com/anacrolix/torrent/storage"
 	"golang.org/x/time/rate"
 
-	"github.com/torrflix/torrflix/ent"
 	"github.com/torrflix/torrflix/internal/dto"
 	"github.com/torrflix/torrflix/internal/events"
 	"github.com/torrflix/torrflix/internal/netbind"
+	"github.com/torrflix/torrflix/internal/store"
 )
 
 // Config is the engine's slice of the server configuration.
@@ -60,7 +60,7 @@ var (
 // Engine owns the single torrent client.
 type Engine struct {
 	cfg    Config
-	db     *ent.Client
+	db     *store.DB
 	bus    *events.Broker
 	binder *netbind.Binder
 	log    *slog.Logger
@@ -77,10 +77,11 @@ type Engine struct {
 	wg     sync.WaitGroup
 
 	uploaded atomic.Int64 // bytes written to peers across the engine's lifetime (always 0)
+	cacheUse usageCache
 }
 
 // New builds an engine; call Start to bring it up.
-func New(cfg Config, db *ent.Client, bus *events.Broker, binder *netbind.Binder, log *slog.Logger) *Engine {
+func New(cfg Config, db *store.DB, bus *events.Broker, binder *netbind.Binder, log *slog.Logger) *Engine {
 	if cfg.MetadataTimeout == 0 {
 		cfg.MetadataTimeout = 3 * time.Minute
 	}
@@ -102,7 +103,17 @@ func (e *Engine) playsDir() string {
 	}
 	return filepath.Join(e.cfg.DataDir, "plays")
 }
-func (e *Engine) metaDir() string       { return filepath.Join(e.cfg.DataDir, "torrents") }
+func (e *Engine) metaDir() string { return filepath.Join(e.cfg.DataDir, "torrents") }
+
+// ConvertedDir holds video converted for the browser (HLS segments), one folder
+// per info hash, inside the streaming cache. It goes with its torrent.
+func (e *Engine) ConvertedDir() string { return filepath.Join(e.playsDir(), ".converted") }
+
+func (e *Engine) dropConverted(infoHash string) {
+	if infoHash != "" {
+		removeAllRetry(filepath.Join(e.ConvertedDir(), infoHash))
+	}
+}
 func (e *Engine) completionDir() string { return filepath.Join(e.cfg.DataDir, "completion") }
 
 // Start opens storage, creates the client (unless the bound interface is down) and
@@ -148,7 +159,7 @@ func (e *Engine) Start(ctx context.Context) error {
 // restore re-adds unfinished downloads from the DB after a (re)start.
 func (e *Engine) restore() {
 	ctx := e.ctx
-	rows, err := e.db.Torrent.Query().All(ctx)
+	rows, err := e.db.Torrents.All()
 	if err != nil {
 		e.log.Error("load torrents", "err", err)
 		return
@@ -159,7 +170,7 @@ func (e *Engine) restore() {
 			if r.Mode != "download" && r.Status != "waiting_interface" {
 				// Plays are re-added on demand.
 				if r.Status != "completed" {
-					_ = e.db.Torrent.UpdateOneID(r.ID).SetStatus("queued").Exec(ctx)
+					_ = e.setStatus(r.ID, "queued")
 				}
 				continue
 			}
@@ -167,7 +178,7 @@ func (e *Engine) restore() {
 				continue
 			}
 			if e.suspended {
-				_ = e.db.Torrent.UpdateOneID(r.ID).SetStatus("waiting_interface").Exec(ctx)
+				_ = e.setStatus(r.ID, "waiting_interface")
 				continue
 			}
 			if err := e.activate(ctx, r.ID); err != nil {
@@ -325,11 +336,11 @@ func (e *Engine) Suspend() {
 	}
 	e.log.Warn("torrent interface down: client closed, torrents waiting")
 	ctx := e.ctx
-	rows, _ := e.db.Torrent.Query().All(ctx)
+	rows, _ := e.db.Torrents.All()
 	for _, r := range rows {
 		switch r.Status {
 		case "resolving", "fetching_metadata", "queued", "downloading":
-			_ = e.db.Torrent.UpdateOneID(r.ID).SetStatus("waiting_interface").Exec(ctx)
+			_ = e.setStatus(r.ID, "waiting_interface")
 			e.emitUpdated(ctx, r.ID)
 		}
 	}
@@ -351,7 +362,7 @@ func (e *Engine) ResumeClient() error {
 	e.suspended = false
 	e.mu.Unlock()
 	ctx := e.ctx
-	rows, _ := e.db.Torrent.Query().All(ctx)
+	rows, _ := e.db.Torrents.All()
 	for _, r := range rows {
 		if r.Status != "waiting_interface" {
 			continue
@@ -361,7 +372,7 @@ func (e *Engine) ResumeClient() error {
 				e.log.Warn("resume torrent", "id", r.ID, "err", err)
 			}
 		} else {
-			_ = e.db.Torrent.UpdateOneID(r.ID).SetStatus("queued").Exec(ctx)
+			_ = e.setStatus(r.ID, "queued")
 			e.emitUpdated(ctx, r.ID)
 		}
 	}
@@ -433,19 +444,10 @@ func (e *Engine) emitUpdated(ctx context.Context, id int) {
 	}
 }
 
-// PlaysCacheUsed returns bytes on disk used by play torrents (best effort from the DB).
+// PlaysCacheUsed is what the streaming cache takes on disk: the data of what
+// was watched and the video converted for the browser.
 func (e *Engine) PlaysCacheUsed(ctx context.Context) int64 {
-	rows, err := e.db.Torrent.Query().All(ctx)
-	if err != nil {
-		return 0
-	}
-	var n int64
-	for _, r := range rows {
-		if r.Mode == "play" && r.Status != "removed" {
-			n += r.BytesCompleted
-		}
-	}
-	return n
+	return e.cacheUse.get(e.playsDir(), 10*time.Second)
 }
 
 var _ = strings.TrimSpace

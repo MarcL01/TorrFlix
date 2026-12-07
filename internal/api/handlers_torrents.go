@@ -7,14 +7,12 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2/sse"
+	bolt "go.etcd.io/bbolt"
 
-	"github.com/torrflix/torrflix/ent"
-	entprofile "github.com/torrflix/torrflix/ent/profile"
-	enttorrent "github.com/torrflix/torrflix/ent/torrent"
-	entwatch "github.com/torrflix/torrflix/ent/watchprogress"
 	"github.com/torrflix/torrflix/internal/auth"
 	"github.com/torrflix/torrflix/internal/dto"
 	"github.com/torrflix/torrflix/internal/engine"
+	"github.com/torrflix/torrflix/internal/store"
 )
 
 func (s *Server) addTorrent(ctx context.Context, in *bodyIn[AddTorrentInput]) (*out[Torrent], error) {
@@ -170,15 +168,27 @@ func (s *Server) putProgress(ctx context.Context, in *bodyIn[ProgressInput]) (*E
 		return nil, profileRequired()
 	}
 	b := in.Body
-	if _, err := s.DB.Torrent.Get(ctx, b.TorrentID); err != nil {
+	if _, err := s.DB.Torrents.Get(b.TorrentID); err != nil {
 		return nil, mapErr(engine.ErrNotFound)
 	}
-	c := s.DB.WatchProgress.Create().SetProfileID(prof.ID).SetTorrentID(b.TorrentID).SetFileIndex(b.FileIndex).
-		SetPositionSec(b.PositionSec).SetDurationSec(b.DurationSec).SetUpdatedAt(time.Now())
-	if b.IMDbID != "" {
-		c.SetImdbID(b.IMDbID)
-	}
-	err := c.OnConflict(sqlConflictColumns()...).UpdateNewValues().Exec(ctx)
+	err := s.DB.Update(func(tx *bolt.Tx) error {
+		progress := s.DB.Progress.In(tx)
+		wp, err := progress.First(func(w *store.WatchProgress) bool {
+			return w.ProfileID == prof.ID && w.TorrentID == b.TorrentID && w.FileIndex == b.FileIndex
+		})
+		if store.IsNotFound(err) {
+			wp, err = &store.WatchProgress{ProfileID: prof.ID, TorrentID: b.TorrentID, FileIndex: b.FileIndex}, nil
+		}
+		if err != nil {
+			return err
+		}
+		wp.PositionSec, wp.DurationSec, wp.UpdatedAt = b.PositionSec, b.DurationSec, time.Now()
+		if b.IMDbID != "" {
+			id := b.IMDbID
+			wp.ImdbID = &id
+		}
+		return progress.Put(wp)
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -190,8 +200,9 @@ func (s *Server) deleteProgress(ctx context.Context, in *progressDeletePath) (*E
 	if prof == nil {
 		return nil, profileRequired()
 	}
-	_, err := s.DB.WatchProgress.Delete().Where(entwatch.HasProfileWith(entprofile.ID(prof.ID)),
-		entwatch.HasTorrentWith(enttorrent.ID(in.TorrentID)), entwatch.FileIndex(in.FileIndex)).Exec(ctx)
+	_, err := s.DB.Progress.DeleteWhere(func(w *store.WatchProgress) bool {
+		return w.ProfileID == prof.ID && w.TorrentID == in.TorrentID && w.FileIndex == in.FileIndex
+	})
 	return &Empty{}, err
 }
 
@@ -229,5 +240,3 @@ func (s *Server) events(ctx context.Context, in *Empty, send sse.Sender) {
 		}
 	}
 }
-
-var _ = ent.IsNotFound

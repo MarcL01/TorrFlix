@@ -404,11 +404,19 @@ export const usePlayback = (torrentId: number, fileIndex: number) =>
     retry: 1,
   })
 
-export const useSaveProgress = () =>
-  useMutation({
+export const useSaveProgress = () => {
+  const qc = useQueryClient()
+  return useMutation({
     mutationFn: (b: { torrentId: number; fileIndex: number; positionSec: number; durationSec: number; imdbId?: string }) =>
       api<void>('PUT', '/api/progress', b),
+    // Continue Watching and the title pages show this position: refetch them, so
+    // coming back from the player (whose last save lands as it closes) is current.
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: qk.home })
+      void qc.invalidateQueries({ queryKey: ['library'] })
+    },
   })
+}
 
 /* ── Settings ────────────────────────────────────────────── */
 

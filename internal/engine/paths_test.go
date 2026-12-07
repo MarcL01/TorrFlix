@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/torrflix/torrflix/internal/db"
 	"github.com/torrflix/torrflix/internal/events"
 	"github.com/torrflix/torrflix/internal/netbind"
+	"github.com/torrflix/torrflix/internal/store"
 )
 
 // socketPaths audits every place the anacrolix/torrent module could open a socket or resolve a
@@ -81,18 +81,15 @@ func TestEverySocketPathIsAccountedFor(t *testing.T) {
 
 func newBoundEngine(t *testing.T, name string) (*Engine, *netbind.Binder) {
 	t.Helper()
-	d, err := db.OpenMemory()
+	d, err := store.OpenTemp(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
-	if err := d.Migrate(context.Background(), "test"); err != nil {
-		t.Fatal(err)
-	}
 	root := t.TempDir()
 	b := netbind.New(name)
 	e := New(Config{DataDir: filepath.Join(root, "data"), DownloadsDir: filepath.Join(root, "dl"), MaxConnections: 20,
-		DHT: true, PEX: true}, d.Client, events.NewBroker(), b, nil)
+		DHT: true, PEX: true}, d, events.NewBroker(), b, nil)
 	return e, b
 }
 

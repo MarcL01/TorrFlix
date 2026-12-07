@@ -7,9 +7,8 @@ import (
 
 	"github.com/anacrolix/torrent"
 
-	enttorrent "github.com/torrflix/torrflix/ent/torrent"
-	enttorrentfile "github.com/torrflix/torrflix/ent/torrentfile"
 	"github.com/torrflix/torrflix/internal/dto"
+	"github.com/torrflix/torrflix/internal/store"
 )
 
 func (e *Engine) loop() {
@@ -134,7 +133,10 @@ func (e *Engine) onComplete(h *handle) {
 		// Before reporting completed, so the files already have their final names and place.
 		e.finishDrop(h)
 	}
-	_ = e.db.Torrent.UpdateOneID(h.id).SetStatus("completed").SetCompletedAt(time.Now()).Exec(ctx)
+	_ = e.set(h.id, func(t *store.Torrent) {
+		now := time.Now()
+		t.Status, t.CompletedAt = store.StatusCompleted, &now
+	})
 	e.emitUpdated(ctx, h.id)
 }
 
@@ -143,7 +145,7 @@ func (e *Engine) finishDrop(h *handle) {
 	e.dropHandle(h.id)
 	e.finalizePartFiles(e.ctx, h.id)
 	// Move finished promoted downloads out of the plays cache.
-	if row, err := e.db.Torrent.Get(e.ctx, h.id); err == nil && row.Mode == "download" {
+	if row, err := e.db.Torrents.Get(h.id); err == nil && row.Mode == "download" {
 		if err := e.relocate(e.ctx, h.id); err != nil {
 			e.log.Warn("relocate", "id", h.id, "err", err)
 		}
@@ -185,27 +187,24 @@ func (e *Engine) persistOne(ctx context.Context, id int) {
 		fps = append(fps, fp{i, f.BytesCompleted()})
 	}
 	h.mu.Unlock()
-	upd := e.db.Torrent.UpdateOneID(id).SetBytesCompleted(done)
-	if size > 0 {
-		upd.SetSize(size)
-	}
-	if status == "downloading" || status == "queued" {
-		upd.SetStatus(enttorrent.Status(status))
-	}
-	_ = upd.Exec(ctx)
-	rows, err := e.db.TorrentFile.Query().Where(enttorrentfile.HasTorrentWith(enttorrent.ID(id))).All(ctx)
-	if err != nil {
-		return
-	}
 	byIdx := map[int]int64{}
 	for _, f := range fps {
 		byIdx[f.idx] = f.done
 	}
-	for _, r := range rows {
-		if d, ok := byIdx[r.Index]; ok && d != r.BytesCompleted {
-			_ = e.db.TorrentFile.UpdateOneID(r.ID).SetBytesCompleted(d).Exec(ctx)
+	_ = e.set(id, func(t *store.Torrent) {
+		t.BytesCompleted = done
+		if size > 0 {
+			t.Size = size
 		}
-	}
+		if status == store.StatusDownloading || status == store.StatusQueued {
+			t.Status = status
+		}
+		for i := range t.Files {
+			if d, ok := byIdx[t.Files[i].Index]; ok {
+				t.Files[i].BytesCompleted = d
+			}
+		}
+	})
 }
 
 // dropIdlePlays frees swarm resources for play torrents nobody is reading.
@@ -224,7 +223,7 @@ func (e *Engine) dropIdlePlays(ctx context.Context) {
 	for _, h := range idle {
 		e.persistOne(ctx, h.id)
 		e.dropHandle(h.id)
-		_ = e.db.Torrent.UpdateOneID(h.id).SetStatus("queued").Exec(ctx)
+		_ = e.setStatus(h.id, "queued")
 		e.emitUpdated(ctx, h.id)
 	}
 }
@@ -235,13 +234,18 @@ func (e *Engine) evict(ctx context.Context) {
 	if max <= 0 {
 		return
 	}
-	rows, err := e.db.Torrent.Query().Where(enttorrent.ModeEQ("play"), enttorrent.StatusNEQ("removed")).All(ctx)
+	rows, err := e.db.Torrents.Filter(func(t *store.Torrent) bool {
+		return t.Mode == store.ModePlay && t.Status != store.StatusRemoved
+	})
 	if err != nil {
 		return
 	}
+	// Measured on disk: what the torrents actually take.
 	var used int64
+	size := make(map[int]int64, len(rows))
 	for _, r := range rows {
-		used += r.BytesCompleted
+		size[r.ID] = diskUsage(r.SaveDir)
+		used += size[r.ID]
 	}
 	if used <= max {
 		return
@@ -263,12 +267,14 @@ func (e *Engine) evict(ctx context.Context) {
 		e.dropHandle(r.ID)
 		removeAllRetry(r.SaveDir)
 		e.clearCompletion(r.InfoHash)
-		used -= r.BytesCompleted
-		_ = e.db.Torrent.UpdateOneID(r.ID).SetStatus("removed").SetBytesCompleted(0).Exec(ctx)
-		files, _ := e.db.TorrentFile.Query().Where(enttorrentfile.HasTorrentWith(enttorrent.ID(r.ID))).All(ctx)
-		for _, f := range files {
-			_ = e.db.TorrentFile.UpdateOneID(f.ID).SetBytesCompleted(0).Exec(ctx)
-		}
+		e.dropConverted(r.InfoHash)
+		used -= size[r.ID]
+		_ = e.set(r.ID, func(t *store.Torrent) {
+			t.Status, t.BytesCompleted = store.StatusRemoved, 0
+			for i := range t.Files {
+				t.Files[i].BytesCompleted = 0
+			}
+		})
 		e.log.Info("plays cache: evicted", "id", r.ID, "name", r.Name)
 		e.publish("torrent.removed", dto.TorrentRemovedEvent{ID: r.ID})
 	}

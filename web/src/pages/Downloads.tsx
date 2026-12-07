@@ -375,7 +375,7 @@ export default function DownloadsPage() {
   const list = groups[tab]
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 px-[var(--gutter)] pb-20 pt-28">
+    <div className="mx-auto max-w-6xl space-y-6 px-[var(--gutter)] pb-20 pt-[calc(7rem+env(safe-area-inset-top))]">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="space-y-1">
           <h1 className="text-3xl font-black tracking-tight sm:text-4xl">My Downloads</h1>
