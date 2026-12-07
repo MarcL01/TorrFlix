@@ -10,7 +10,10 @@ import (
 )
 
 // goTags are the build tags every build and test uses (pure-Go SQLite, no CGo).
-const goTags = "nosqlite"
+// nosqlite: anacrolix/torrent's cgo SQLite storage (we use the pure-Go modernc
+// driver). nowebtorrent: WebRTC peers, which the engine disables anyway
+// (about 4 MB of pion and OpenTelemetry code).
+const goTags = "nosqlite,nowebtorrent"
 
 func cmdCheck(args []string) error {
 	fs := flag.NewFlagSet("check", flag.ExitOnError)
@@ -90,7 +93,7 @@ func checkOpenAPI() error {
 	norm := func(b []byte) []byte { return bytes.TrimSpace(bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n"))) }
 	if !bytes.Equal(norm(live), norm(committed)) {
 		return fmt.Errorf("web/openapi.json is stale. Regenerate it:\n" +
-			"    go run -tags nosqlite ./cmd/torrflix openapi > web/openapi.json && pnpm -C web gen:api")
+			"    go run -tags nosqlite,nowebtorrent ./cmd/torrflix openapi > web/openapi.json && pnpm -C web gen:api")
 	}
 	fmt.Println("    web/openapi.json matches the server")
 	return nil

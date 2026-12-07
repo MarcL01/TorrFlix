@@ -317,7 +317,8 @@ pnpm -C web install && pnpm -C web dev           # UI on :5173, proxies the API 
 go run ./cmd/torrflix openapi > web/openapi.json && pnpm -C web gen:api   # after API changes
 ```
 
-Builds use `CGO_ENABLED=0` and `-tags nosqlite` (SQLite is the pure-Go modernc driver).
+Builds use `CGO_ENABLED=0` and `-tags nosqlite,nowebtorrent` (SQLite is the pure-Go modernc driver;
+WebTorrent peers are off, so its WebRTC stack is left out).
 Ent schemas live in `ent/schema`; create a migration with `go run ./ent/migrate/cmd/diff <name>`.
 
 ### CI, locally
