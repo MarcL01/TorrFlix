@@ -17,6 +17,7 @@ import { CheckCircle2, Crown, Globe, KeyRound, Lock, LogOut, Pencil, Plus, Refre
 import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { ProfileAvatar, ProfileFormModal } from '@/components/Profile'
+import { SecretField } from '@/components/SecretField'
 import {
   useIndexers,
   useIsOwner,
@@ -58,6 +59,7 @@ function ProwlarrPanel() {
   const [urlDraft, setUrl] = useState<string | null>(null)
   const url = urlDraft ?? s?.url ?? ''
   const [apiKey, setApiKey] = useState('')
+  const [saves, setSaves] = useState(0)
   const [result, setResult] = useState<ProwlarrTestResult | null>(null)
 
   const body = { url: url.trim().replace(/\/+$/, ''), apiKey: apiKey.trim() || undefined }
@@ -86,6 +88,7 @@ function ProwlarrPanel() {
           save.mutate(body, {
             onSuccess: (r) => {
               setApiKey('')
+              setSaves((n) => n + 1)
               setResult(null)
               toast('Prowlarr connected', { description: `${r.indexers.length} indexers found`, variant: 'success' })
             },
@@ -99,12 +102,16 @@ function ProwlarrPanel() {
           <Description>Reachable from the TorrFlix server, including any URL base.</Description>
           <FieldError />
         </TextField>
-        <TextField name="apiKey" type="password" value={apiKey} onChange={setApiKey} isRequired={!s?.apiKeySet}>
-          <Label>API key</Label>
-          <Input placeholder={s?.apiKeySet ? 'Saved — leave blank to keep' : 'Settings → General → API Key'} autoComplete="off" />
-          <Description>Stored on the server; never sent back to the browser.</Description>
-          <FieldError />
-        </TextField>
+        <SecretField
+          key={saves}
+          name="apiKey"
+          label="API key"
+          savedLength={s?.apiKeySet ? s.apiKeyLength || 32 : 0}
+          value={apiKey}
+          onChange={setApiKey}
+          placeholder="Prowlarr → Settings → General → API Key"
+          description="Stored on the server and never sent back to the browser."
+        />
         <div className="flex flex-wrap items-center gap-3 md:col-span-2">
           <Button
             variant="secondary"
@@ -239,6 +246,7 @@ function MetadataPanel() {
   const save = useSaveMetadata()
   const [tmdb, setTmdb] = useState('')
   const [trakt, setTrakt] = useState('')
+  const [saves, setSaves] = useState(0)
   return (
     <Panel
       title="Artwork & discovery"
@@ -259,32 +267,41 @@ function MetadataPanel() {
               onSuccess: () => {
                 setTmdb('')
                 setTrakt('')
+                setSaves((n) => n + 1)
                 toast('Saved', { variant: 'success' })
               },
             },
           )
         }}
       >
-        <TextField name="tmdb" type="password" value={tmdb} onChange={setTmdb}>
-          <Label className="flex items-center gap-2">
-            TMDB API key {s?.tmdbKeySet && <Chip size="sm" color="success" variant="soft">Set</Chip>}
-          </Label>
-          <Input placeholder={s?.tmdbKeySet ? 'Saved — enter a new key to replace' : 'Optional · v3 API key'} autoComplete="off" />
-          <Description>themoviedb.org → Settings → API</Description>
-        </TextField>
-        <TextField name="trakt" type="password" value={trakt} onChange={setTrakt}>
-          <Label className="flex items-center gap-2">
-            Trakt client ID {s?.traktClientIdSet && <Chip size="sm" color="success" variant="soft">Set</Chip>}
-          </Label>
-          <Input placeholder={s?.traktClientIdSet ? 'Saved — enter a new ID to replace' : 'Optional'} autoComplete="off" />
-          <Description>trakt.tv → Settings → Your API Apps</Description>
-        </TextField>
+        <SecretField
+          key={`tmdb-${saves}`}
+          name="tmdb"
+          label="TMDB API key"
+          savedLength={s?.tmdbKeySet ? s.tmdbKeyLength || 32 : 0}
+          value={tmdb}
+          onChange={setTmdb}
+          isRequired={false}
+          placeholder="Optional · v3 API key"
+          description="themoviedb.org → Settings → API"
+        />
+        <SecretField
+          key={`trakt-${saves}`}
+          name="trakt"
+          label="Trakt client ID"
+          savedLength={s?.traktClientIdSet ? s.traktClientIdLength || 32 : 0}
+          value={trakt}
+          onChange={setTrakt}
+          isRequired={false}
+          placeholder="Optional"
+          description="trakt.tv → Settings → Your API Apps"
+        />
         <div className="flex gap-3 md:col-span-2">
           <Button type="submit" isDisabled={(!tmdb && !trakt) || save.isPending}>
             Save keys
           </Button>
           {(s?.tmdbKeySet || s?.traktClientIdSet) && (
-            <Button variant="ghost" onPress={() => save.mutate({ tmdbKey: '', traktClientId: '' })}>
+            <Button variant="ghost" onPress={() => save.mutate({ tmdbKey: '', traktClientId: '' }, { onSuccess: () => setSaves((n) => n + 1) })}>
               Clear all keys
             </Button>
           )}
