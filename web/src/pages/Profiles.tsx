@@ -8,6 +8,7 @@ import { ErrorState } from '@/components/States'
 import { useLogout, useMe, useProfiles, useSelectProfile, useSystem } from '@/data/hooks'
 import type { Profile } from '@/data/types'
 import { cn } from '@/lib/format'
+import { Marquee } from '@/components/Marquee'
 
 /** "Who's watching?" — shown after sign-in and from the account menu. */
 export default function ProfilesPage() {
@@ -82,9 +83,7 @@ export default function ProfilesPage() {
                       select.isPending && select.variables?.id === p.id && 'animate-pulse',
                     )}
                   />
-                  <span className="max-w-full truncate text-sm text-white/60 transition-colors group-hover:text-white sm:text-base">
-                    {p.name}
-                  </span>
+                  <Marquee className="max-w-full text-center text-sm text-white/60 transition-colors group-hover:text-white sm:text-base">{p.name}</Marquee>
                 </button>
               </li>
             ))}

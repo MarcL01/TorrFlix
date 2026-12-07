@@ -30,7 +30,7 @@ const TokenTTL = 12 * time.Hour
 
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
 
-// Handler serves /stream, /s, /m3u and /sub.
+// Handler serves /stream (including file and zip downloads), /s, /m3u and /sub.
 type Handler struct {
 	Eng    *engine.Engine
 	DB     *ent.Client
@@ -44,6 +44,7 @@ type Handler struct {
 // Register attaches the raw routes.
 func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /stream/{tid}/{idx}/{name}", h.streamCookie)
+	mux.HandleFunc("GET /stream/{tid}/zip/{name}", h.zipAll)
 	mux.HandleFunc("GET /s/{token}/{name}", h.streamSigned)
 	mux.HandleFunc("GET /m3u/{file}", h.m3u)
 	mux.HandleFunc("GET /sub/{token}/{file}", h.subtitle)
@@ -89,6 +90,10 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, tid, idx int) {
 	w.Header().Set("Content-Type", m.Mime)
 	w.Header().Set("Accept-Ranges", "bytes")
 	w.Header().Set("Cache-Control", "private, no-store")
+	if r.URL.Query().Get("download") == "1" {
+		serveDownload(w, r, m)
+		return
+	}
 	w.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename*=UTF-8''%s", url.PathEscape(m.Name)))
 	http.ServeContent(w, r, m.Name, m.ModTime, m.ReadSeekCloser)
 }

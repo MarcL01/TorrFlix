@@ -8,6 +8,7 @@
  */
 
 export interface ProwlarrSettings {
+  apiKeyLength: number;
   apiKeySet: boolean;
   connected: boolean;
   lastError?: string;

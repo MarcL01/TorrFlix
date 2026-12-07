@@ -1,5 +1,5 @@
 import { Button, Dropdown, Label, SearchField, Tooltip, toast } from '@heroui/react'
-import { Download, Film, Home, LogOut, Pencil, Search, Settings, ShieldAlert, Tv, Unplug, Users } from 'lucide-react'
+import { Download, Film, Home, LogOut, Pencil, Search, Settings, ShieldAlert, Tv, Unplug, Users, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { Logo, Monogram } from '@/components/Brand'
@@ -8,6 +8,8 @@ import { ProgressRing } from '@/components/DownloadButton'
 import { isActive, useLogout, useMe, useProfiles, useProwlarr, useSelectProfile, useSyncReleaseStates, useSystem, useTorrents } from '@/data/hooks'
 import { useLiveEvents } from '@/data/live'
 import { cn } from '@/lib/format'
+import { magnetHref, parseMagnet } from '@/lib/magnet'
+import { Marquee } from '@/components/Marquee'
 
 const NAV = [
   { to: '/', label: 'Home', icon: Home, end: true },
@@ -33,11 +35,15 @@ function NavSearch() {
   const [params] = useSearchParams()
   const onSearchPage = loc.pathname === '/search'
   const [open, setOpen] = useState(onSearchPage)
-  const [value, setValue] = useState(onSearchPage ? (params.get('q') ?? '') : '')
+  const [value, setValue] = useState(onSearchPage ? (params.get('magnet') ?? params.get('q') ?? '') : '')
   const timer = useRef<number | undefined>(undefined)
+  // Without Prowlarr only magnet links work, so don't fire title searches as you type.
+  const canSearch = useProwlarr().data?.connected !== false
   // State resets on entering/leaving /search because the parent keys this component by it.
 
   const go = (q: string, replace = true) => {
+    const m = parseMagnet(q)
+    if (m) return navigate(magnetHref(m), { replace: replace && onSearchPage })
     const type = params.get('type')
     const sp = new URLSearchParams()
     if (q) sp.set('q', q)
@@ -54,14 +60,15 @@ function NavSearch() {
 
   return (
     <SearchField
-      aria-label="Search titles"
+      aria-label={canSearch ? 'Search titles or open a magnet link' : 'Open a magnet link'}
       autoFocus
       value={value}
       onChange={(v) => {
         setValue(v)
         window.clearTimeout(timer.current)
         // Prowlarr fan-out is expensive — debounce generously.
-        timer.current = window.setTimeout(() => v.trim().length > 1 && go(v.trim()), 550)
+        const t = v.trim()
+        if (canSearch ? t.length > 1 : parseMagnet(t)) timer.current = window.setTimeout(() => go(t), canSearch ? 550 : 0)
       }}
       onSubmit={(v) => {
         window.clearTimeout(timer.current)
@@ -73,7 +80,7 @@ function NavSearch() {
     >
       <SearchField.Group className="w-full border border-white/15 bg-black/60 backdrop-blur-md">
         <SearchField.SearchIcon />
-        <SearchField.Input className="min-w-0" placeholder="Titles, people, genres" />
+        <SearchField.Input className="min-w-0" placeholder={canSearch ? 'Titles or a magnet link' : 'Paste a magnet link'} />
         <SearchField.ClearButton />
       </SearchField.Group>
     </SearchField>
@@ -156,8 +163,8 @@ function UserMenu() {
             <div className="flex items-center gap-3">
               {current && <ProfileAvatar name={current.name} avatar={current.avatar} className="size-9" />}
               <div className="flex min-w-0 flex-col">
-                <span className="truncate font-semibold">{current?.name ?? '…'}</span>
-                <span className="truncate text-xs text-muted">
+                <Marquee className="font-semibold">{current?.name ?? '…'}</Marquee>
+                <span className="block truncate text-xs text-muted">
                   {current?.isOwner ? 'Owner · ' : ''}
                   {sys?.authDisabled ? 'Proxy sign-in' : (me?.username ?? '')}
                 </span>
@@ -167,7 +174,9 @@ function UserMenu() {
           {others.map((p) => (
             <Dropdown.Item key={p.id} id={`p:${p.id}`} textValue={`Switch to ${p.name}`}>
               <ProfileAvatar name={p.name} avatar={p.avatar} locked={p.hasPin} className="size-7" />
-              <Label className="truncate">{p.name}</Label>
+              <Label className="min-w-0">
+                <Marquee>{p.name}</Marquee>
+              </Label>
             </Dropdown.Item>
           ))}
           <Dropdown.Item id="profiles" textValue="Switch profile">
@@ -196,7 +205,11 @@ function UserMenu() {
   )
 }
 
+const HIDE_PROWLARR_BANNER = 'torrflix.hideProwlarrBanner'
+
 function StatusBanners() {
+  // Magnet-only users can dismiss the Prowlarr hint for good (per browser).
+  const [hidePr, setHidePr] = useState(() => localStorage.getItem(HIDE_PROWLARR_BANNER) === '1')
   const { data: sys } = useSystem()
   const { data: pr } = useProwlarr()
   const isOwner = useMe().data?.profile?.isOwner ?? false
@@ -210,10 +223,10 @@ function StatusBanners() {
           VPN interface <code className="rounded bg-black/10 px-1">{iface.name}</code> is down — torrent traffic is paused until it returns.
         </div>
       )}
-      {pr && !pr.connected && loc.pathname !== '/settings' && (
-        <div role="status" className="flex items-center justify-center gap-2 bg-surface-secondary px-4 py-2 text-center text-sm text-foreground/90">
+      {pr && !pr.connected && !hidePr && loc.pathname !== '/settings' && (
+        <div role="status" className="relative flex items-center justify-center gap-2 bg-surface-secondary py-2 pl-4 pr-12 text-center text-sm text-foreground/90">
           <Unplug className="size-4 shrink-0 text-accent" />
-          Search is disabled until Prowlarr is connected.
+          Title search needs Prowlarr. Magnet links work without it.
           {isOwner ? (
             <Link to="/settings" className="font-semibold text-accent underline-offset-4 hover:underline">
               Connect Prowlarr →
@@ -221,6 +234,18 @@ function StatusBanners() {
           ) : (
             <span className="text-foreground/60">Ask the owner to connect it.</span>
           )}
+          <button
+            type="button"
+            aria-label="Dismiss"
+            title="Don’t show this again"
+            onClick={() => {
+              localStorage.setItem(HIDE_PROWLARR_BANNER, '1')
+              setHidePr(true)
+            }}
+            className="absolute right-2 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-full text-foreground/60 transition-colors hover:bg-white/10 hover:text-foreground"
+          >
+            <X className="size-4" />
+          </button>
         </div>
       )}
     </div>

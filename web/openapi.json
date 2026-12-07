@@ -633,8 +633,16 @@
       "MetadataSettings": {
         "additionalProperties": false,
         "properties": {
+          "tmdbKeyLength": {
+            "format": "int64",
+            "type": "integer"
+          },
           "tmdbKeySet": {
             "type": "boolean"
+          },
+          "traktClientIdLength": {
+            "format": "int64",
+            "type": "integer"
           },
           "traktClientIdSet": {
             "type": "boolean"
@@ -642,7 +650,9 @@
         },
         "required": [
           "tmdbKeySet",
-          "traktClientIdSet"
+          "tmdbKeyLength",
+          "traktClientIdSet",
+          "traktClientIdLength"
         ],
         "type": "object"
       },
@@ -918,6 +928,10 @@
       "ProwlarrSettings": {
         "additionalProperties": false,
         "properties": {
+          "apiKeyLength": {
+            "format": "int64",
+            "type": "integer"
+          },
           "apiKeySet": {
             "type": "boolean"
           },
@@ -937,6 +951,7 @@
         "required": [
           "url",
           "apiKeySet",
+          "apiKeyLength",
           "connected"
         ],
         "type": "object"
@@ -944,6 +959,10 @@
       "ProwlarrSettingsSaved": {
         "additionalProperties": false,
         "properties": {
+          "apiKeyLength": {
+            "format": "int64",
+            "type": "integer"
+          },
           "apiKeySet": {
             "type": "boolean"
           },
@@ -970,6 +989,7 @@
           "indexers",
           "url",
           "apiKeySet",
+          "apiKeyLength",
           "connected"
         ],
         "type": "object"

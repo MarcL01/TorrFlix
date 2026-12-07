@@ -263,6 +263,7 @@ export interface Playback {
 export interface ProwlarrSettings {
   url: string
   apiKeySet: boolean
+  apiKeyLength: number
   connected: boolean
   version?: string
   lastError?: string
@@ -290,7 +291,9 @@ export interface Indexer {
 
 export interface MetadataSettings {
   tmdbKeySet: boolean
+  tmdbKeyLength: number
   traktClientIdSet: boolean
+  traktClientIdLength: number
 }
 
 export interface AddTorrentInput {

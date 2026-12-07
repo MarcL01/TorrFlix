@@ -239,6 +239,18 @@ export const useTorrents = () =>
 export const useTorrent = (id: number) =>
   useQuery({ queryKey: qk.torrent(id), queryFn: () => api<Torrent>('GET', `/api/torrents/${id}`) })
 
+/** A torrent just added from a magnet: polls until peers have sent its file list. */
+export const useTorrentFiles = (id: number | undefined) =>
+  useQuery({
+    queryKey: qk.torrent(id ?? 0),
+    queryFn: () => api<Torrent>('GET', `/api/torrents/${id}`),
+    enabled: id != null,
+    refetchInterval: (q) => {
+      const t = q.state.data
+      return !t || (t.files.length === 0 && t.status !== 'error') ? 1500 : false
+    },
+  })
+
 /** Patch every cached release that refers to this torrent (search + title pages). */
 export function patchReleaseState(
   qc: QueryClient,

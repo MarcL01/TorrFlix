@@ -9,6 +9,7 @@
 import type { Indexer } from './indexer';
 
 export interface ProwlarrSettingsSaved {
+  apiKeyLength: number;
   apiKeySet: boolean;
   connected: boolean;
   indexers: Indexer[];

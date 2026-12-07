@@ -7,6 +7,7 @@ import { useCheckDir, useSetup, useSetupInterfaces, useSetupStatus } from '@/dat
 import type { DirCheck, SetupConfig, SetupConfigInput, SetupField } from '@/data/types'
 import { bytes, cn } from '@/lib/format'
 import { Shell } from './Auth'
+import { Marquee } from '@/components/Marquee'
 
 const ENV: Record<SetupField, string> = {
   authDisabled: 'TORRFLIX_AUTH_DISABLED',
@@ -505,7 +506,7 @@ function InterfacePicker({ value, onChange, lockedBy }: { value: string; onChang
                 <ListBox.Item key={i.name} id={i.name} textValue={i.name}>
                   <div className="flex min-w-0 flex-col">
                     <span className="flex items-center gap-2">
-                      <span className="truncate">{i.name}</span>
+                      <Marquee>{i.name}</Marquee>
                       {i.vpn && (
                         <Chip size="sm" color="success" variant="soft">
                           VPN
@@ -517,7 +518,7 @@ function InterfacePicker({ value, onChange, lockedBy }: { value: string; onChang
                         </Chip>
                       )}
                     </span>
-                    <span className="truncate text-xs text-white/45">{addressSummary(i.addresses)}</span>
+                    <Marquee className="text-xs text-white/45">{addressSummary(i.addresses)}</Marquee>
                   </div>
                   <ListBox.ItemIndicator />
                 </ListBox.Item>

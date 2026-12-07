@@ -5,6 +5,7 @@ import { useAddTorrent } from '@/data/hooks'
 import type { MetaType, Quality, Release } from '@/data/types'
 import { ago, bytes, cn } from '@/lib/format'
 import { DownloadButton } from './DownloadButton'
+import { Marquee } from '@/components/Marquee'
 
 export function QualityChips({ q, compact }: { q: Quality; compact?: boolean }) {
   const res = q.resolution === '2160p' ? '4K' : q.resolution
@@ -105,9 +106,9 @@ export function ReleaseRow({ r, ctx }: { r: Release; ctx: Ctx }) {
     <li className="group grid grid-cols-[minmax(0,1fr)] gap-3 rounded-xl border border-transparent px-4 py-3.5 transition-colors hover:border-border hover:bg-surface/70 @2xl:grid-cols-[minmax(0,1fr)_auto] @2xl:items-center">
       <div className="min-w-0 space-y-2">
         <Tooltip delay={600}>
-          {/* Trigger must be width-bound or `truncate` can't clip long release names on phones. */}
+          {/* Trigger must be width-bound or the name can't clip (and scroll on hover) on phones. */}
           <Tooltip.Trigger className="block w-full min-w-0">
-            <p className="truncate font-mono text-[13px] text-foreground/90">{r.title}</p>
+            <Marquee className="font-mono text-[13px] text-foreground/90">{r.title}</Marquee>
           </Tooltip.Trigger>
           <Tooltip.Content className="max-w-lg break-all font-mono text-xs">{r.title}</Tooltip.Content>
         </Tooltip>

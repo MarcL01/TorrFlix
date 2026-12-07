@@ -203,12 +203,17 @@ func TestFullFlow(t *testing.T) {
 		}
 	}
 	var ps struct {
-		URL       string
-		APIKeySet bool `json:"apiKeySet"`
+		URL          string
+		APIKeySet    bool `json:"apiKeySet"`
+		APIKeyLength int  `json:"apiKeyLength"`
 	}
 	e.json(t, "GET", "/api/settings/prowlarr", nil, 200, &ps)
-	if !ps.APIKeySet || strings.Contains(ps.URL, "key") {
+	if !ps.APIKeySet || ps.APIKeyLength != 3 || strings.Contains(ps.URL, "key") {
 		t.Fatalf("settings leak: %+v", ps)
+	}
+	// The key is write-only: no response body ever contains it.
+	if _, b := e.do(t, "GET", "/api/settings/prowlarr", nil); strings.Contains(string(b), `"key"`) || strings.Contains(strings.ToLower(string(b)), `"apikey"`) {
+		t.Fatalf("api key echoed: %s", b)
 	}
 
 	// Search: usenet indexer never queried; grouped + parsed; Cinemeta art.
@@ -305,9 +310,12 @@ func TestFullFlow(t *testing.T) {
 	}
 
 	// Metadata settings never echo keys.
-	var md struct{ TMDBKeySet, TraktClientIDSet bool }
+	var md struct {
+		TMDBKeySet, TraktClientIDSet bool
+		TMDBKeyLength                int
+	}
 	e.json(t, "PUT", "/api/settings/metadata", map[string]any{"tmdbKey": "abc"}, 200, &md)
-	if !md.TMDBKeySet || md.TraktClientIDSet {
+	if !md.TMDBKeySet || md.TMDBKeyLength != 3 || md.TraktClientIDSet {
 		t.Fatalf("metadata: %+v", md)
 	}
 	e.json(t, "PUT", "/api/settings/metadata", map[string]any{"tmdbKey": ""}, 200, &md)

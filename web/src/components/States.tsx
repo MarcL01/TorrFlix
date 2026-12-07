@@ -1,6 +1,7 @@
 import { Button } from '@heroui/react'
 import { AlertOctagon, Plug, RotateCcw } from 'lucide-react'
 import { useNavigate } from 'react-router'
+import { MagnetBox } from '@/components/Magnet'
 import { useIsOwner } from '@/data/hooks'
 import { cn } from '@/lib/format'
 import { isProwlarrMissing } from '@/lib/media'
@@ -41,11 +42,17 @@ export function ProwlarrCta({ className }: { className?: string }) {
       title="Connect Prowlarr to search"
       className={className}
       action={
-        isOwner ? (
-          <Button className="font-semibold" onPress={() => navigate('/settings')}>
-            Set up Prowlarr
-          </Button>
-        ) : undefined
+        <>
+          {isOwner && (
+            <Button className="font-semibold" onPress={() => navigate('/settings')}>
+              Set up Prowlarr
+            </Button>
+          )}
+          <div className="w-full space-y-2 border-t border-white/5 pt-4">
+            <p className="text-sm text-muted">Or open a magnet link directly:</p>
+            <MagnetBox className="mx-auto" />
+          </div>
+        </>
       }
     >
       {isOwner
