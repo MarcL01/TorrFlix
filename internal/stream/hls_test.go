@@ -1,0 +1,308 @@
+package stream
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Eyevinn/mp4ff/mp4"
+	"github.com/gravity-zero/mkvgo/matroska"
+)
+
+func TestHLSPlanCopyCutsOnKeyframesNearTheTarget(t *testing.T) {
+	got := hlsPlan(20, []float64{0, 2, 4, 5.9, 7, 13, 14}, true)
+	if want := []float64{0, 5.9, 13}; !slices.Equal(got, want) {
+		t.Fatalf("plan = %v; want %v", got, want)
+	}
+	// A long gap between keyframes makes one long segment: copying can't cut elsewhere.
+	if got := hlsPlan(30, []float64{0, 20}, true); !slices.Equal(got, []float64{0, 20}) {
+		t.Fatalf("long gap: %v", got)
+	}
+	// No cut in the last half second.
+	if got := hlsPlan(12.2, []float64{0, 6, 12}, true); !slices.Equal(got, []float64{0, 6}) {
+		t.Fatalf("tail: %v", got)
+	}
+}
+
+func TestHLSPlanGrid(t *testing.T) {
+	if got := hlsPlan(20, nil, false); !slices.Equal(got, []float64{0, 6, 12, 18}) {
+		t.Fatalf("grid: %v", got)
+	}
+	if got := hlsPlan(18.3, nil, false); !slices.Equal(got, []float64{0, 6, 12}) {
+		t.Fatalf("grid tail: %v", got)
+	}
+}
+
+func TestHLSPlaylist(t *testing.T) {
+	pl := hlsPlaylist([]float64{0, 5.9, 13}, 20)
+	for _, want := range []string{"#EXT-X-TARGETDURATION:8\n", "#EXT-X-PLAYLIST-TYPE:VOD", `#EXT-X-MAP:URI="init.mp4"`,
+		"#EXTINF:5.900,\n0.m4s\n", "#EXTINF:7.100,\n1.m4s\n", "#EXTINF:7.000,\n2.m4s\n", "#EXT-X-ENDLIST"} {
+		if !strings.Contains(pl, want) {
+			t.Errorf("missing %q in\n%s", want, pl)
+		}
+	}
+}
+
+func TestSegmentFor(t *testing.T) {
+	b := []float64{0, 6, 12}
+	for in, want := range map[float64]int{0: 0, 5.95: 1, 5.8: 0, 6: 1, 11.99: 2, 100: 2} {
+		if got := segmentFor(b, in); got != want {
+			t.Errorf("segmentFor(%v) = %d; want %d", in, got, want)
+		}
+	}
+}
+
+// fakeRemux is a fragmented MP4 like ffmpeg's: one video track (timescale
+// 1000), a 2-second fragment per keyframe, time stamps kept at their place in
+// the file, from `from` to `to` seconds.
+func fakeRemux(t *testing.T, from, to float64) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	init := mp4.CreateEmptyInit()
+	init.AddEmptyTrack(1000, "video", "und")
+	if err := init.Encode(&buf); err != nil {
+		t.Fatal(err)
+	}
+	for ts := from; ts < to; ts += 2 {
+		f, err := mp4.CreateFragment(uint32(ts/2)+1, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.AddFullSample(mp4.FullSample{Sample: mp4.Sample{Dur: 2000, Size: 4}, DecodeTime: uint64(ts * 1000), Data: []byte{1, 2, 3, 4}})
+		if err := f.Encode(&buf); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return buf.Bytes()
+}
+
+// fragmentTimes lists the decode times (seconds) of the fragments in a segment.
+func fragmentTimes(t *testing.T, seg []byte) []float64 {
+	t.Helper()
+	var out []float64
+	r := bytes.NewReader(seg)
+	for {
+		box, typ, err := readBox(r)
+		if errors.Is(err, io.EOF) {
+			return out
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if typ == "moof" {
+			dt, err := fragmentTime(box, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, float64(dt)/1000)
+		}
+	}
+}
+
+type fakeLaunches struct {
+	mu    sync.Mutex
+	froms []int
+}
+
+func (f *fakeLaunches) record(n int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.froms = append(f.froms, n)
+}
+
+func (f *fakeLaunches) list() []int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.froms)
+}
+
+func newFakeSession(t *testing.T, duration float64) (*hlsSession, *fakeLaunches) {
+	s := newHLSSession(hlsKey{1, 0, VideoH264}, ProbeInfo{Duration: duration})
+	var l fakeLaunches
+	s.launch = func(ctx context.Context, p *hlsProducer) error {
+		l.record(p.from)
+		return s.consume(ctx, p, bytes.NewReader(fakeRemux(t, s.bounds[p.from], duration)))
+	}
+	t.Cleanup(s.stop)
+	return s, &l
+}
+
+func TestHLSSessionServesSegmentsInOrder(t *testing.T) {
+	s, launches := newFakeSession(t, 20)
+	ctx := context.Background()
+	init, err := s.initSegment(ctx)
+	if err != nil || !bytes.Contains(init[:16], []byte("ftyp")) || !bytes.Contains(init, []byte("moov")) {
+		t.Fatalf("init: %v %q", err, init[:min(16, len(init))])
+	}
+	want := [][]float64{{0, 2, 4}, {6, 8, 10}, {12, 14, 16}, {18}}
+	for n, w := range want {
+		seg, err := s.segment(ctx, n)
+		if err != nil {
+			t.Fatalf("segment %d: %v", n, err)
+		}
+		if got := fragmentTimes(t, seg); !slices.Equal(got, w) {
+			t.Fatalf("segment %d holds fragments %v; want %v", n, got, w)
+		}
+	}
+	if _, err := s.segment(ctx, 4); !errors.Is(err, errHLSRange) {
+		t.Fatalf("past the end: %v", err)
+	}
+	if got := launches.list(); !slices.Equal(got, []int{0}) {
+		t.Fatalf("ffmpeg runs %v; want one from segment 0", got)
+	}
+}
+
+func TestHLSSessionRestartsForAJumpAndPausesWhenAhead(t *testing.T) {
+	s, launches := newFakeSession(t, 600) // 100 segments
+	ctx := context.Background()
+	if _, err := s.segment(ctx, 0); err != nil {
+		t.Fatal(err)
+	}
+	// ffmpeg must stop producing about hlsAhead segments past the newest request.
+	time.Sleep(200 * time.Millisecond)
+	s.mu.Lock()
+	next, done := s.prod.next, s.prod.done
+	s.mu.Unlock()
+	if done || next > hlsAhead+1 {
+		t.Fatalf("producer ran ahead to segment %d (done=%v); want it paused near %d", next, done, hlsAhead)
+	}
+
+	seg, err := s.segment(ctx, 50) // a seek far ahead: ffmpeg restarts there
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fragmentTimes(t, seg); !slices.Equal(got, []float64{300, 302, 304}) {
+		t.Fatalf("segment 50 holds %v", got)
+	}
+	if got := launches.list(); !slices.Equal(got, []int{0, 50}) {
+		t.Fatalf("ffmpeg runs %v; want 0 then 50", got)
+	}
+	if _, err := s.segment(ctx, 51); err != nil { // the next one comes from the same run
+		t.Fatal(err)
+	}
+	if got := launches.list(); len(got) != 2 {
+		t.Fatalf("segment 51 restarted ffmpeg: %v", got)
+	}
+}
+
+func TestHLSSessionDropsRequestsASeekMadeObsolete(t *testing.T) {
+	s := newHLSSession(hlsKey{1, 0, VideoH264}, ProbeInfo{Duration: 600})
+	t.Cleanup(s.stop)
+	s.launch = func(ctx context.Context, p *hlsProducer) error {
+		if p.from == 5 { // a slow start: nothing until it is cancelled
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		return s.consume(ctx, p, bytes.NewReader(fakeRemux(t, s.bounds[p.from], 600)))
+	}
+	errc := make(chan error, 1)
+	go func() {
+		_, err := s.segment(context.Background(), 5)
+		errc <- err
+	}()
+	time.Sleep(50 * time.Millisecond)
+	if _, err := s.segment(context.Background(), 50); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-errc:
+		if !errors.Is(err, errHLSStale) {
+			t.Fatalf("old request: %v; want errHLSStale", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the request for segment 5 kept waiting after the seek")
+	}
+}
+
+func TestRemuxArgsKeepTime(t *testing.T) {
+	a := RemuxArgs(RemuxOptions{Input: "in", Start: 754.01, Video: VideoHVC1, KeepTime: true})
+	j := strings.Join(a, " ")
+	if !strings.Contains(j, "-ss 754.010 -i in") || !strings.Contains(j, "-output_ts_offset 754.010") ||
+		!strings.Contains(j, "-avoid_negative_ts make_non_negative") || strings.Contains(j, "make_zero") {
+		t.Fatalf("args: %s", j)
+	}
+}
+
+// TORRFLIX_TEST_FFMPEG=/path/to/ffmpeg TORRFLIX_TEST_MKV=/path/to/file.mkv runs the
+// real pipeline: each segment must start where the playlist says it does.
+func TestHLSWithRealFFmpeg(t *testing.T) {
+	ff, path := os.Getenv("TORRFLIX_TEST_FFMPEG"), os.Getenv("TORRFLIX_TEST_MKV")
+	if ff == "" || path == "" {
+		t.Skip("set TORRFLIX_TEST_FFMPEG and TORRFLIX_TEST_MKV")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := matroska.ReadMeta(context.Background(), f, path, matroska.WithKeyframeIndex())
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pi := fromContainer(c)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, path) }))
+	defer srv.Close()
+	out := t.TempDir()
+	for _, mode := range []string{VideoHVC1, VideoH264} {
+		s := newHLSSession(hlsKey{1, 0, mode}, pi)
+		s.input, s.ffmpeg = srv.URL+"/media.mkv", ff
+		s.onFailed = func(err error, stderr string) { t.Errorf("%s: ffmpeg: %v\n%s", mode, err, stderr) }
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		init, err := s.initSegment(ctx)
+		if err != nil {
+			t.Fatalf("%s init: %v", mode, err)
+		}
+		_, moov, _ := bytes.Cut(init, []byte("moov"))
+		vid, scale, err := videoTrack(append(init[len(init)-len(moov)-8:len(init)-len(moov)], moov...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, n := range []int{0, 1, 2, len(s.bounds) / 2, len(s.bounds)/2 + 1, 3} {
+			t0 := time.Now()
+			seg, err := s.segment(ctx, n)
+			if err != nil {
+				t.Fatalf("%s segment %d: %v", mode, n, err)
+			}
+			var first, last float64 = -1, 0
+			r := bytes.NewReader(seg)
+			for {
+				box, typ, err := readBox(r)
+				if err != nil {
+					break
+				}
+				if typ == "moof" {
+					dt, _ := fragmentTime(box, vid)
+					ts := float64(dt) / float64(scale)
+					if first < 0 {
+						first = ts
+					}
+					last = ts
+				}
+			}
+			end := pi.Duration
+			if n+1 < len(s.bounds) {
+				end = s.bounds[n+1]
+			}
+			t.Logf("%s segment %3d: plan %8.3f-%8.3f, fragments %8.3f..%8.3f, %5d KB, %v", mode, n, s.bounds[n], end, first, last, len(seg)>>10, time.Since(t0).Round(time.Millisecond))
+			if first < s.bounds[n]-0.15 || first > s.bounds[n]+0.15 || last >= end {
+				t.Errorf("%s segment %d does not match the plan", mode, n)
+			}
+			_ = os.WriteFile(filepath.Join(out, fmt.Sprintf("%s-%d.m4s", mode, n)), seg, 0o644)
+		}
+		_ = os.WriteFile(filepath.Join(out, mode+"-init.mp4"), init, 0o644)
+		cancel()
+		s.stop()
+	}
+	t.Logf("segments written to %s", out)
+}

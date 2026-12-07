@@ -27,7 +27,7 @@ import { usePlayback, useSaveProgress, useTorrent } from '@/data/hooks'
 import type { Playback } from '@/data/types'
 import { cn, pct, speed } from '@/lib/format'
 import { attachMseStream, mseSupports, needsMse } from '@/lib/mse'
-import { attachRemuxClock, remuxMime, remuxSrc, videoMode } from '@/lib/remux'
+import { attachRemuxClock, canPlayHls, remuxMime, remuxSrc, videoMode } from '@/lib/remux'
 import { Marquee } from '@/components/Marquee'
 
 const abs = (u: string) => new URL(u, window.location.origin).toString()
@@ -130,19 +130,30 @@ export default function WatchPage() {
   const lastSave = useRef(0)
 
   const p = pb.data
-  // Files the browser can't play go through the ffmpeg remux. When the server
-  // knows the duration, the player shows the whole timeline and seeks by
+  // Files the browser can't play go through the ffmpeg remux, one of three ways:
+  //  - HLS (Safari/iOS, natively): a VOD playlist with the whole timeline, seeking and AirPlay.
+  //  - MSE (Safari/iOS when HLS isn't offered): the live stream fed through a MediaSource.
+  //  - a plain live stream (other browsers).
+  // The last two show the whole timeline when the duration is known and seek by
   // restarting the remux at `start` (see attachRemuxClock).
   const remux = !!p && !p.browserPlayable && !!p.remuxUrl
-  const clocked = remux && !!p.durationSec
-  // Safari/iOS can't play the live stream from a URL; it goes through MSE (lib/mse).
-  const [mse] = useState(needsMse)
+  const [webkit] = useState(needsMse)
+  const hlsOk = remux && webkit && !!p.hlsUrl && canPlayHls()
   const [forceH264, setForceH264] = useState(false)
+  const mode = remux ? (forceH264 ? 'h264' : videoMode(p, hlsOk ? undefined : webkit ? mseSupports : undefined)) : undefined
+  const viaHls = hlsOk && (mode === 'h264' || !!p.hlsCopy)
+  const viaMse = remux && webkit && !viaHls
+  const clocked = remux && !viaHls && !!p.durationSec
   const [seekTo, setSeekTo] = useState<number | null>(null)
   const start = clocked ? (seekTo ?? (p.resumeAt && p.resumeAt < p.durationSec! - 30 ? p.resumeAt : 0)) : 0
-  const mode = remux ? (forceH264 ? 'h264' : videoMode(p, mse ? mseSupports : undefined)) : undefined
-  const src = !p ? undefined : p.browserPlayable ? p.streamUrl : mode && remuxSrc(p, mode, start, { aac: mse })
-  const viaMse = remux && mse
+  const src = !p
+    ? undefined
+    : p.browserPlayable
+      ? p.streamUrl
+      : viaHls
+        ? `${p.hlsUrl}${mode}/index.m3u8`
+        : mode && remuxSrc(p, mode, start, { aac: viaMse })
+  const pendingSeek = useRef<number | null>(null)
   const offset = useRef(0)
   const keepPaused = useRef(false)
   const resumed = useRef(false)
@@ -152,7 +163,9 @@ export default function WatchPage() {
     fallback.current = () => {
       if (!remux || mode === 'h264') return false
       // Copied video the browser turned down after all: convert it instead.
-      setSeekTo(videoRef.current?.currentTime ?? start)
+      const t = videoRef.current?.currentTime ?? start
+      if (clocked) setSeekTo(t)
+      else pendingSeek.current = t
       setForceH264(true)
       return true
     }
@@ -186,7 +199,9 @@ export default function WatchPage() {
     }
     const onMeta = () => {
       // A clocked remux already starts at the resume point.
-      if (!resumed.current && !clocked && p.resumeAt && p.resumeAt < v.duration - 30) v.currentTime = p.resumeAt
+      if (pendingSeek.current != null) v.currentTime = pendingSeek.current
+      else if (!resumed.current && !clocked && p.resumeAt && p.resumeAt < v.duration - 30) v.currentTime = p.resumeAt
+      pendingSeek.current = null
       resumed.current = true
       if (keepPaused.current) v.pause()
       else v.play().catch(() => {})

@@ -12,8 +12,12 @@ export interface Playback {
   background?: string;
   browserPlayable: boolean;
   castUrl: string;
-  /** from ffprobe; the remux stream itself carries no duration */
+  /** from the file header or ffprobe; the remux stream itself carries no duration */
   durationSec?: number;
+  /** keyframes are known, so HLS can pass the video through (copy/hvc1) */
+  hlsCopy?: boolean;
+  /** HLS base: append <copy|hvc1|h264>/index.m3u8 (signed, works without cookies, e.g. AirPlay) */
+  hlsUrl?: string;
   m3uUrl: string;
   mime: string;
   poster?: string;

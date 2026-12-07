@@ -256,8 +256,12 @@ export interface Playback {
   remuxUrl?: string
   videoCodec?: string
   videoBitDepth?: number
-  /** From ffprobe; the remux stream itself carries no duration. */
+  /** From the file header or ffprobe; the remux stream itself carries no duration. */
   durationSec?: number
+  /** HLS base (signed, so AirPlay receivers can fetch it): append <copy|hvc1|h264>/index.m3u8. */
+  hlsUrl?: string
+  /** The keyframes are known, so HLS can pass the video through (copy/hvc1). */
+  hlsCopy?: boolean
   subtitles: { label: string; lang?: string; url: string }[]
   resumeAt?: number
   title: string
