@@ -26,7 +26,8 @@ import { ErrorState } from '@/components/States'
 import { usePlayback, useSaveProgress, useTorrent } from '@/data/hooks'
 import type { Playback } from '@/data/types'
 import { cn, pct, speed } from '@/lib/format'
-import { attachRemuxClock, remuxSrc, videoMode } from '@/lib/remux'
+import { attachMseStream, mseSupports, needsMse } from '@/lib/mse'
+import { attachRemuxClock, remuxMime, remuxSrc, videoMode } from '@/lib/remux'
 import { Marquee } from '@/components/Marquee'
 
 const abs = (u: string) => new URL(u, window.location.origin).toString()
@@ -134,11 +135,14 @@ export default function WatchPage() {
   // restarting the remux at `start` (see attachRemuxClock).
   const remux = !!p && !p.browserPlayable && !!p.remuxUrl
   const clocked = remux && !!p.durationSec
+  // Safari/iOS can't play the live stream from a URL; it goes through MSE (lib/mse).
+  const [mse] = useState(needsMse)
   const [forceH264, setForceH264] = useState(false)
   const [seekTo, setSeekTo] = useState<number | null>(null)
   const start = clocked ? (seekTo ?? (p.resumeAt && p.resumeAt < p.durationSec! - 30 ? p.resumeAt : 0)) : 0
-  const mode = remux ? (forceH264 ? 'h264' : videoMode(p)) : undefined
-  const src = !p ? undefined : p.browserPlayable ? p.streamUrl : mode && remuxSrc(p, mode, start)
+  const mode = remux ? (forceH264 ? 'h264' : videoMode(p, mse ? mseSupports : undefined)) : undefined
+  const src = !p ? undefined : p.browserPlayable ? p.streamUrl : mode && remuxSrc(p, mode, start, { aac: mse })
+  const viaMse = remux && mse
   const offset = useRef(0)
   const keepPaused = useRef(false)
   const resumed = useRef(false)
@@ -163,6 +167,12 @@ export default function WatchPage() {
       setSeekTo(t)
     })
   }, [p, clocked])
+
+  useEffect(() => {
+    const v = videoRef.current
+    if (!v || !viaMse || !src || !mode || !p) return
+    return attachMseStream(v, src, remuxMime(p, mode), () => fallback.current() || setFailed(true))
+  }, [p, viaMse, src, mode])
 
   useEffect(() => {
     const v = videoRef.current
@@ -226,7 +236,7 @@ export default function WatchPage() {
           <castable-video
             slot="media"
             ref={videoRef}
-            src={src}
+            src={viaMse ? undefined : src}
             cast-src={abs(p.castUrl)}
             cast-content-type={p.mime}
             poster={p.background}

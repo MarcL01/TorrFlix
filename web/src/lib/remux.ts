@@ -10,35 +10,55 @@ const canPlay = (type: string) => {
   }
 }
 
+/** The RFC 6381 codec string of the video a remux sends, for capability checks and MSE. */
+function videoCodecString(p: Pick<Playback, 'videoCodec' | 'videoBitDepth'>, mode: VideoMode) {
+  const tenBit = (p.videoBitDepth ?? (p.videoCodec === 'hevc' ? 10 : 8)) > 8
+  if (mode === 'h264') return 'avc1.640028'
+  switch (p.videoCodec) {
+    case 'hevc':
+      return tenBit ? 'hvc1.2.4.L120.90' : 'hvc1.1.6.L120.90'
+    case 'av1':
+      return `av01.0.08M.${tenBit ? '10' : '08'}`
+    case 'vp9':
+      return tenBit ? 'vp09.02.40.10' : 'vp09.00.40.08'
+  }
+  return 'avc1.640028'
+}
+
 /**
  * How the server should treat the video in a remux: pass it through when this
  * browser can decode it in MP4, else re-encode to H.264. HEVC (x265) is the usual
  * reason: Safari and Chrome with hardware decoding play it, Firefox and most Linux
  * browsers don't. Without ffprobe the codec is unknown and the video is copied.
+ * `supports` checks a full MIME type (canPlayType, or isTypeSupported for MSE).
  */
-export function videoMode(p: Pick<Playback, 'videoCodec' | 'videoBitDepth'>): VideoMode {
-  const tenBit = (p.videoBitDepth ?? 8) > 8
+export function videoMode(p: Pick<Playback, 'videoCodec' | 'videoBitDepth'>, supports: (mime: string) => boolean = canPlay): VideoMode {
   switch (p.videoCodec) {
     case undefined:
     case '':
       return 'copy'
     case 'h264':
-      return tenBit ? 'h264' : 'copy' // no browser decodes 10-bit H.264
+      return (p.videoBitDepth ?? 8) > 8 ? 'h264' : 'copy' // no browser decodes 10-bit H.264
     case 'hevc':
-      return canPlay(`video/mp4; codecs="${tenBit ? 'hvc1.2.4.L120.90' : 'hvc1.1.6.L120.90'}"`) ? 'hvc1' : 'h264'
+      return supports(`video/mp4; codecs="${videoCodecString(p, 'hvc1')}"`) ? 'hvc1' : 'h264'
     case 'av1':
-      return canPlay(`video/mp4; codecs="av01.0.08M.${tenBit ? '10' : '08'}"`) ? 'copy' : 'h264'
     case 'vp9':
-      return canPlay(`video/mp4; codecs="vp09.0${tenBit ? '2.40.10' : '0.40.08'}"`) ? 'copy' : 'h264'
+      return supports(`video/mp4; codecs="${videoCodecString(p, 'copy')}"`) ? 'copy' : 'h264'
     default:
       return 'h264' // MPEG-4 ASP (XviD), VC-1, MPEG-2, …
   }
 }
 
-export function remuxSrc(p: Playback, mode: VideoMode, start: number) {
+/** MIME type of the remux stream (audio is forced to AAC on the MSE path). */
+export function remuxMime(p: Pick<Playback, 'videoCodec' | 'videoBitDepth'>, mode: VideoMode) {
+  return `video/mp4; codecs="${videoCodecString(p, mode)},mp4a.40.2"`
+}
+
+export function remuxSrc(p: Playback, mode: VideoMode, start: number, opts: { aac?: boolean } = {}) {
   if (!p.remuxUrl) return undefined
   const u = new URL(p.remuxUrl, window.location.origin)
   u.searchParams.set('v', mode)
+  if (opts.aac) u.searchParams.set('audio', 'aac')
   if (start > 0) u.searchParams.set('t', start.toFixed(3))
   return u.origin === window.location.origin ? u.pathname + u.search : u.href
 }
