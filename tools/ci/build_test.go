@@ -18,3 +18,12 @@ func TestBinaryNames(t *testing.T) {
 		}
 	}
 }
+
+// UPX packs only the Linux binaries.
+func TestPacks(t *testing.T) {
+	for _, tg := range targets {
+		if got := tg.packs(); got != (tg.os == "linux") {
+			t.Errorf("%s: packs() = %v", tg, got)
+		}
+	}
+}

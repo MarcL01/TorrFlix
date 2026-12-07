@@ -1,0 +1,16 @@
+name: Install UPX
+description: UPX for packing the Linux release binaries; pinned and checksum-verified (bump both together).
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        UPX_VERSION: "5.3.1"
+        UPX_SHA256: a559745c9de96101f77cab4a71c396556181b748fcade73e51cc5a6268dcecad # upx-5.3.1-amd64_linux.tar.xz
+      run: |
+        set -euo pipefail
+        name="upx-${UPX_VERSION}-amd64_linux"
+        curl -fsSL -o "$RUNNER_TEMP/$name.tar.xz" "https://github.com/upx/upx/releases/download/v${UPX_VERSION}/$name.tar.xz"
+        echo "${UPX_SHA256}  $RUNNER_TEMP/$name.tar.xz" | sha256sum -c -
+        tar -xJf "$RUNNER_TEMP/$name.tar.xz" -C "$RUNNER_TEMP"
+        echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"

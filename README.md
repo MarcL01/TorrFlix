@@ -63,6 +63,11 @@ chmod +x torrflix_linux_amd64 && mv torrflix_linux_amd64 torrflix
 Each release has a `sha256sums.txt`, and every binary carries a signed build-provenance
 attestation: `gh attestation verify torrflix_linux_amd64 --repo MarcL01/TorrFlix`.
 
+The Linux binaries are compressed with [UPX](https://upx.github.io) (about 10-12 MB instead of
+about 40): they unpack themselves in memory when they start, which takes a fraction of a second
+and about 40 MB of RAM while running. The Windows and macOS binaries are not packed (UPX can't
+pack macOS binaries, and antivirus tools often flag packed Windows ones).
+
 The first time, the browser opens a short setup:
 
 1. **Sign-in:** create the admin account (or turn sign-in off when an authenticating reverse proxy
@@ -323,7 +328,7 @@ GitHub:
 ```sh
 go run ./tools/ci check     # everything CI runs: gofmt, vet, tests, OpenAPI drift, web lint + build, all cross-compiles
 go run ./tools/ci test      # just the Go tests
-go run ./tools/ci build     # release binaries + sha256sums.txt into dist/
+go run ./tools/ci build     # release binaries + sha256sums.txt into dist/ (add --upx <path to upx> to pack Linux, as releases do)
 ```
 
 ### Releasing
