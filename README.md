@@ -40,12 +40,26 @@ respective rights holders; the player shows *Big Buck Bunny* © Blender Foundati
 
 ## Install
 
-Download the binary for your platform from the releases page (or build it, see
-[Development](#development)), then:
+Download the binary for your platform from the
+[latest release](https://github.com/MarcL01/TorrFlix/releases/latest) (or build it, see
+[Development](#development)):
+
+| Platform | File |
+| --- | --- |
+| Linux x86-64 | `torrflix_linux_amd64` |
+| Linux ARM64 (Raspberry Pi 4/5, ...) | `torrflix_linux_arm64` |
+| Windows x64 | `torrflix_windows_amd64.exe` |
+| Windows ARM64 | `torrflix_windows_arm64.exe` |
+| macOS Intel | `torrflix_darwin_amd64` |
+| macOS Apple silicon | `torrflix_darwin_arm64` |
 
 ```sh
+chmod +x torrflix_linux_amd64 && mv torrflix_linux_amd64 torrflix
 ./torrflix            # first run writes an example torrflix.toml to your OS config dir
 ```
+
+Each release has a `sha256sums.txt`, and every binary carries a signed build-provenance
+attestation: `gh attestation verify torrflix_linux_amd64 --repo MarcL01/TorrFlix`.
 
 Open `http://localhost:8080`, create the admin account, then **Settings -> Prowlarr** and enter your
 Prowlarr URL and API key. Everything else is optional.
@@ -157,12 +171,57 @@ Requirements: Go 1.27+, Node 22+, pnpm.
 go run ./cmd/torrflix --config ./torrflix.toml   # backend on :8080
 pnpm -C web install && pnpm -C web dev           # UI on :5173, proxies /api and /stream
 torrflix openapi > web/openapi.json && pnpm -C web gen:api   # after API changes
-go vet ./... && go test -tags nosqlite ./...
-go run ./tools/release                           # UI build + all 8 cross builds into dist/
 ```
 
 Builds use `CGO_ENABLED=0` and `-tags nosqlite` (SQLite is the pure-Go modernc driver).
 Ent schemas live in `ent/schema`; create a migration with `go run ./ent/migrate/cmd/diff <name>`.
+
+### CI, locally
+
+Every CI step is a Go command in [`tools/ci`](tools/ci), so what passes on your machine passes on
+GitHub:
+
+```sh
+go run ./tools/ci check     # everything CI runs: gofmt, vet, tests, OpenAPI drift, web lint + build, all cross-compiles
+go run ./tools/ci test      # just the Go tests
+go run ./tools/ci build     # release binaries + sha256sums.txt into dist/
+```
+
+### Releasing
+
+Releases are cut from `main` by pushing a `v*` tag; the
+[Release workflow](.github/workflows/release.yml) re-runs `check`, builds the six binaries,
+attests them and publishes the GitHub Release with generated notes.
+
+```sh
+go run ./tools/ci release patch --dry-run   # show what would happen
+go run ./tools/ci release patch             # or minor / major / v1.2.3 / v1.3.0-rc.1
+```
+
+`release` refuses unless the tree is clean, you're on `main` in sync with `origin`, and CI passed
+on that commit; then it asks for confirmation, creates an annotated tag and pushes it.
+
+### Repository security
+
+The repo is public, so CI is locked down (applied with `go run ./tools/ci repo --apply`; run it
+without `--apply` to see every setting):
+
+- **Fork PRs never run unattended.** Workflows from anyone outside the repo wait for a maintainer
+  to click *Approve and run*. They use `pull_request` (never `pull_request_target`), so even
+  approved runs get a read-only token and no secrets.
+- **Least privilege.** The default `GITHUB_TOKEN` is read-only; only the release job can write,
+  and only for tags. Checkouts don't persist credentials.
+- **Pinned actions.** Only GitHub's own actions and `pnpm/action-setup` are allowed, each pinned to
+  a commit SHA (enforced by the repo); Dependabot keeps the pins current.
+- **Protected `main`.** Changes land through a PR with passing `check` and `test` jobs; no
+  force-pushes or deletion. Admins can bypass.
+- **Protected release tags.** Only admins can create, move or delete `v*` tags.
+
+## Contributing
+
+PRs are welcome. Run `go run ./tools/ci check` before pushing. CI on a first-time
+contributor's PR starts after a maintainer approves it. Report security issues privately via
+**Security -> Report a vulnerability**.
 
 ## License
 

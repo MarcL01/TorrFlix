@@ -1,0 +1,44 @@
+# Runs when a v* tag is pushed. Only repo admins can create those tags (tag
+# ruleset), normally via `go run ./tools/ci release <patch|minor|major>`.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write # create the GitHub Release and upload binaries
+      id-token: write # sign the build-provenance attestation (Sigstore)
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # `publish` checks the tag is on main
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+
+      - name: Check
+        run: go run ./tools/ci check
+
+      - name: Build binaries
+        run: go run ./tools/ci build --skip-web --version "$GITHUB_REF_NAME"
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/torrflix_*
+
+      - name: Publish release
+        run: go run ./tools/ci publish --tag "$GITHUB_REF_NAME"
+        env:
+          GH_TOKEN: ${{ github.token }}
