@@ -12,6 +12,13 @@ type (
 	Credentials           = dto.Credentials
 	User                  = dto.User
 	SetupInput            = dto.SetupInput
+	SetupResult           = dto.SetupResult
+	SetupConfig           = dto.SetupConfig
+	SetupConfigInput      = dto.SetupConfigInput
+	NetInterface          = dto.NetInterface
+	NetInterfaces         = dto.NetInterfaces
+	DirCheckInput         = dto.DirCheckInput
+	DirCheck              = dto.DirCheck
 	Profile               = dto.Profile
 	ProfileCreate         = dto.ProfileCreate
 	ProfileUpdate         = dto.ProfileUpdate

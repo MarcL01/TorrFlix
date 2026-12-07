@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
@@ -36,7 +37,16 @@ type Server struct {
 	Stream   *stream.Handler
 	FFmpeg   *stream.FFmpeg
 
-	trusted []*net.IPNet
+	// BootID identifies this server instance (see Health).
+	BootID string
+	// FirstRun: no config file and no account yet, so setup also writes the config.
+	FirstRun bool
+	// Restart, if set, restarts the server in-process (used after first-run setup).
+	Restart func()
+
+	trusted   []*net.IPNet
+	setupMu   sync.Mutex
+	setupDone bool
 }
 
 // Init prepares derived state.

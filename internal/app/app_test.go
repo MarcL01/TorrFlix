@@ -26,6 +26,8 @@ type env struct {
 	mu          sync.Mutex
 	searches    []url.Values
 	prowlarrURL string
+	served      chan struct{} // closed when Serve returns
+	serveErr    error
 }
 
 func setup(t *testing.T) *env { return setupWith(t, nil) }
@@ -83,11 +85,11 @@ func setupWith(t *testing.T, mod func(*config.Config)) *env {
 	}
 	a.Meta.CinemetaBase = cinemeta.URL
 	ctx, cancel := context.WithCancel(context.Background())
-	served := make(chan struct{})
-	go func() { a.Serve(ctx); close(served) }()
+	e.served = make(chan struct{})
+	go func() { e.serveErr = a.Serve(ctx); close(e.served) }()
 	// Wait for shutdown so the database is closed before TempDir is removed (Windows can't
 	// delete an open file).
-	t.Cleanup(func() { cancel(); <-served })
+	t.Cleanup(func() { cancel(); <-e.served })
 	jar, _ := cookiejar.New(nil)
 	e.hc = &http.Client{Jar: jar, Timeout: 30 * time.Second}
 	e.base = "http://" + a.Addr.String()

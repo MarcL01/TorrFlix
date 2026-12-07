@@ -310,7 +310,7 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       return {
         version: '0.1.0-dev', publicAddress: 'https://flix.example.com',
         torrentInterface: { name: 'wg0', up: true, addresses: ['10.64.0.2'] },
-        downloadsDir: '/home/media/Downloads/TorrFlix', playsCacheMax: 20 * 1024 ** 3, playsCacheUsed: 6.4 * 1024 ** 3,
+        downloadsDir: '/home/media/Downloads/TorrFlix', cacheDir: '/home/media/.local/share/torrflix/plays', playsCacheMax: 20 * 1024 ** 3, playsCacheUsed: 6.4 * 1024 ** 3,
         ffmpeg: { available: true, version: '7.1' }, authDisabled: false,
       }
     if (p === '/api/catalog/home') return home()

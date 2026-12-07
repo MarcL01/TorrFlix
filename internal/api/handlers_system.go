@@ -15,12 +15,12 @@ import (
 )
 
 func (s *Server) getHealth(ctx context.Context, in *Empty) (*out[Health], error) {
-	return &out[Health]{Health{OK: true, Version: s.Version}}, nil
+	return &out[Health]{Health{OK: true, Version: s.Version, BootID: s.BootID}}, nil
 }
 
 func (s *Server) getSystem(ctx context.Context, in *Empty) (*out[SystemInfo], error) {
 	si := SystemInfo{
-		Version: s.Version, PublicAddress: s.Cfg.PublicAddress, DownloadsDir: s.Cfg.Torrent.DownloadsDir,
+		Version: s.Version, PublicAddress: s.Cfg.PublicAddress, DownloadsDir: s.Cfg.Torrent.DownloadsDir, CacheDir: s.Cfg.Torrent.CacheDir,
 		PlaysCacheMax: s.Cfg.PlaysCacheMax(), PlaysCacheUsed: s.Eng.PlaysCacheUsed(ctx),
 		AuthDisabled: s.Cfg.Auth.Disabled,
 	}
@@ -36,34 +36,8 @@ func (s *Server) getSystem(ctx context.Context, in *Empty) (*out[SystemInfo], er
 	return &out[SystemInfo]{si}, nil
 }
 
-func (s *Server) getSetup(ctx context.Context, in *Empty) (*out[SetupStatus], error) {
-	needs, err := s.Auth.NeedsSetup(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return &out[SetupStatus]{SetupStatus{NeedsSetup: needs, AuthDisabled: s.Auth.Disabled()}}, nil
-}
-
 func toUser(u *ent.User, p *ent.Profile) User {
 	return User{ID: u.ID, Username: u.Username, CreatedAt: u.CreatedAt, LastLoginAt: u.LastLoginAt, Profile: toProfilePtr(p)}
-}
-
-func (s *Server) postSetup(ctx context.Context, in *bodyIn[SetupInput]) (*loginOut, error) {
-	if len(in.Body.Password) < 8 {
-		return nil, problem(http.StatusUnprocessableEntity, "weak-password", "Password must be at least 8 characters.")
-	}
-	pname := ""
-	if in.Body.ProfileName != nil {
-		pname = *in.Body.ProfileName
-	}
-	if _, err := s.Auth.Setup(ctx, in.Body.Username, in.Body.Password, pname); err != nil {
-		if errors.Is(err, auth.ErrNeedsNoSetup) {
-			return nil, problem(http.StatusConflict, "setup-complete", "Setup has already been completed.")
-		}
-		return nil, profileErr(err)
-	}
-	// Log the new admin in right away and select the owner profile.
-	return s.loginResponse(ctx, in.Body.Username, in.Body.Password, true)
 }
 
 // loginResponse logs in and sets the session cookie plus, when allowed, the profile cookie.

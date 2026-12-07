@@ -6,8 +6,11 @@
  * TorrFlix: self-hosted torrent streaming. Search is Prowlarr-only; torrents are never seeded.
  * OpenAPI spec version: dev
  */
+import type { SetupConfig } from './setupConfig';
 
 export interface SetupStatus {
   authDisabled: boolean;
+  config?: SetupConfig;
+  needsAccount: boolean;
   needsSetup: boolean;
 }

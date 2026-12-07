@@ -108,7 +108,9 @@ func (s *Server) Register(api huma.API) {
 
 	// setup / auth
 	huma.Register(api, op("GET", "/api/setup", "get-setup", tagSetup, "First-run setup state"), s.getSetup)
-	huma.Register(api, op("POST", "/api/setup", "complete-setup", tagSetup, "Create the admin account and owner profile (only while no user exists)"), s.postSetup)
+	huma.Register(api, op("POST", "/api/setup", "complete-setup", tagSetup, "Finish first-run setup: write the config file (first run only), create the admin account and owner profile"), s.postSetup)
+	huma.Register(api, op("GET", "/api/setup/interfaces", "list-setup-interfaces", tagSetup, "Network interfaces torrent traffic can be bound to (first run only)"), s.getSetupInterfaces)
+	huma.Register(api, op("POST", "/api/setup/check-dir", "check-setup-dir", tagSetup, "Check a folder setup would use: writable, free space (first run only)"), s.checkSetupDir)
 	huma.Register(api, op("POST", "/api/auth/login", "login", tagAuth, "Log in"), s.login)
 	huma.Register(api, op("POST", "/api/auth/logout", "logout", tagAuth, "Log out"), s.logout)
 	huma.Register(api, op("GET", "/api/auth/me", "get-me", tagAuth, "Current user"), s.me)

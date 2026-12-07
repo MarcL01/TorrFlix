@@ -1,8 +1,9 @@
-import { Button, Card, Description, FieldError, Form, Input, Label, Spinner, TextField } from '@heroui/react'
+import { Button, Card, Form, Input, Label, Spinner, TextField } from '@heroui/react'
 import { useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router'
 import { Logo } from '@/components/Brand'
-import { useLogin, useSetup, useSetupStatus } from '@/data/hooks'
+import { useLogin, useSetupStatus } from '@/data/hooks'
+import { cn } from '@/lib/format'
 
 /** CSS-only cinematic backdrop — no artwork is fetched before sign-in. */
 function Backdrop() {
@@ -23,11 +24,11 @@ function Backdrop() {
   )
 }
 
-function Shell({ title, subtitle, children }: { title: string; subtitle: string; children: React.ReactNode }) {
+export function Shell({ title, subtitle, wide, children }: { title: string; subtitle: string; wide?: boolean; children: React.ReactNode }) {
   return (
     <div className="relative grid min-h-dvh place-items-center px-4 py-12">
       <Backdrop />
-      <div className="relative w-full max-w-[26rem] space-y-8 animate-fade-up">
+      <div className={cn('relative w-full space-y-8 animate-fade-up', wide ? 'max-w-[34rem]' : 'max-w-[26rem]')}>
         <div className="text-center">
           <Logo className="text-5xl" />
         </div>
@@ -41,73 +42,6 @@ function Shell({ title, subtitle, children }: { title: string; subtitle: string;
         <p className="text-center text-xs text-white/35">Search via Prowlarr · Streams in your browser · Never seeds</p>
       </div>
     </div>
-  )
-}
-
-export function SetupPage() {
-  const status = useSetupStatus()
-  const setup = useSetup()
-  const [username, setUsername] = useState('admin')
-  const [password, setPassword] = useState('')
-  const [confirm, setConfirm] = useState('')
-  const [profileName, setProfileName] = useState('')
-
-  // Fresh setup → straight to Prowlarr; otherwise someone already owns this server.
-  if (status.data && !status.data.needsSetup) return <Navigate to={setup.isSuccess ? '/settings' : '/'} replace />
-
-  return (
-    <Shell title="Welcome to TorrFlix" subtitle="Create the admin account and your owner profile. You’ll connect Prowlarr next.">
-      <Form
-        className="space-y-4"
-        validationBehavior="aria"
-        onSubmit={(e) => {
-          e.preventDefault()
-          setup.mutate({ username: username.trim(), password, ...(profileName.trim() && { profileName: profileName.trim() }) })
-        }}
-      >
-        <TextField isRequired name="username" value={username} onChange={setUsername} autoComplete="username">
-          <Label>Username</Label>
-          <Input />
-        </TextField>
-        <TextField
-          isRequired
-          name="password"
-          type="password"
-          value={password}
-          onChange={setPassword}
-          autoComplete="new-password"
-          validate={(v) => (v.length && v.length < 10 ? 'Use at least 10 characters' : null)}
-        >
-          <Label>Password</Label>
-          <Input />
-          <Description>At least 10 characters. Stored as an Argon2id hash.</Description>
-          <FieldError />
-        </TextField>
-        <TextField
-          isRequired
-          name="confirm"
-          type="password"
-          value={confirm}
-          onChange={setConfirm}
-          autoComplete="new-password"
-          validate={(v) => (v && v !== password ? 'Passwords don’t match' : null)}
-        >
-          <Label>Confirm password</Label>
-          <Input />
-          <FieldError />
-        </TextField>
-        <TextField name="profileName" value={profileName} onChange={setProfileName} maxLength={24}>
-          <Label>Your profile name</Label>
-          <Input placeholder={username.trim().slice(0, 24) || 'admin'} />
-          <Description>Shown on “Who’s watching?”. You can add more profiles later.</Description>
-        </TextField>
-        {setup.error && <p className="text-sm text-danger" role="alert">{setup.error.message}</p>}
-        <Button type="submit" fullWidth size="lg" className="font-bold" isDisabled={setup.isPending || password.length < 10 || password !== confirm}>
-          {setup.isPending && <Spinner size="sm" color="current" />}
-          Create account
-        </Button>
-      </Form>
-    </Shell>
   )
 }
 

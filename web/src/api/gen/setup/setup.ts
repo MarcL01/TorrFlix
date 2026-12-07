@@ -26,10 +26,13 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  DirCheck,
+  DirCheckInput,
   ErrorModel,
+  NetInterfaces,
   SetupInput,
-  SetupStatus,
-  User
+  SetupResult,
+  SetupStatus
 } from '../model';
 
 import { apiFetch } from '../../fetcher';
@@ -201,7 +204,7 @@ export function useGetSetup<TData = Awaited<ReturnType<typeof getSetup>>, TError
 
 
 export type completeSetupResponse200 = {
-  data: User
+  data: SetupResult
   status: 200
 }
 
@@ -228,7 +231,7 @@ export const getCompleteSetupUrl = () => {
 }
 
 /**
- * @summary Create the admin account and owner profile (only while no user exists)
+ * @summary Finish first-run setup: write the config file (first run only), create the admin account and owner profile
  */
 export const completeSetup = async (setupInput: SetupInput, options?: Parameters<typeof apiFetch>[1]): Promise<completeSetupResponse> => {
 
@@ -279,7 +282,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CompleteSetupMutationError = ErrorModel
     export type CompleteSetupMutationVariables = {data: SetupInput}
 
-    /** @summary Create the admin account and owner profile (only while no user exists) */
+    /** @summary Finish first-run setup: write the config file (first run only), create the admin account and owner profile */
 export const useCompleteSetup = <TError = ErrorModel,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof completeSetup>>, TError,CompleteSetupMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -290,3 +293,212 @@ export const useCompleteSetup = <TError = ErrorModel,
       > => {
       return useMutation(getCompleteSetupMutationOptions(options), queryClient);
     }
+    export type checkSetupDirResponse200 = {
+  data: DirCheck
+  status: 200
+}
+
+export type checkSetupDirResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type checkSetupDirResponseSuccess = (checkSetupDirResponse200) & {
+  headers: Headers;
+};
+export type checkSetupDirResponseError = (checkSetupDirResponseDefault) & {
+  headers: Headers;
+};
+
+export type checkSetupDirResponse = (checkSetupDirResponseSuccess | checkSetupDirResponseError)
+
+export const getCheckSetupDirUrl = () => {
+
+
+
+
+  return `/api/setup/check-dir`
+}
+
+/**
+ * @summary Check a folder setup would use: writable, free space (first run only)
+ */
+export const checkSetupDir = async (dirCheckInput: DirCheckInput, options?: Parameters<typeof apiFetch>[1]): Promise<checkSetupDirResponse> => {
+
+  return apiFetch<checkSetupDirResponse>(getCheckSetupDirUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(dirCheckInput)
+  }
+);}
+
+
+
+
+
+export const getCheckSetupDirMutationKey = () => ['checkSetupDir'] as const;
+
+export const getCheckSetupDirMutationOptions = <TError = ErrorModel,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof checkSetupDir>>, TError,CheckSetupDirMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof checkSetupDir>>, TError,CheckSetupDirMutationVariables, TContext> => {
+
+const mutationKey = getCheckSetupDirMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof checkSetupDir>>, CheckSetupDirMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  checkSetupDir(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CheckSetupDirMutationResult = NonNullable<Awaited<ReturnType<typeof checkSetupDir>>>
+    export type CheckSetupDirMutationBody = DirCheckInput
+    export type CheckSetupDirMutationError = ErrorModel
+    export type CheckSetupDirMutationVariables = {data: DirCheckInput}
+
+    /** @summary Check a folder setup would use: writable, free space (first run only) */
+export const useCheckSetupDir = <TError = ErrorModel,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof checkSetupDir>>, TError,CheckSetupDirMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof checkSetupDir>>,
+        TError,
+        CheckSetupDirMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCheckSetupDirMutationOptions(options), queryClient);
+    }
+    export type listSetupInterfacesResponse200 = {
+  data: NetInterfaces
+  status: 200
+}
+
+export type listSetupInterfacesResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listSetupInterfacesResponseSuccess = (listSetupInterfacesResponse200) & {
+  headers: Headers;
+};
+export type listSetupInterfacesResponseError = (listSetupInterfacesResponseDefault) & {
+  headers: Headers;
+};
+
+export type listSetupInterfacesResponse = (listSetupInterfacesResponseSuccess | listSetupInterfacesResponseError)
+
+export const getListSetupInterfacesUrl = () => {
+
+
+
+
+  return `/api/setup/interfaces`
+}
+
+/**
+ * @summary Network interfaces torrent traffic can be bound to (first run only)
+ */
+export const listSetupInterfaces = async ( options?: Parameters<typeof apiFetch>[1]): Promise<listSetupInterfacesResponse> => {
+
+  return apiFetch<listSetupInterfacesResponse>(getListSetupInterfacesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListSetupInterfacesQueryKey = () => {
+    return [
+    `/api/setup/interfaces`
+    ] as const;
+    }
+
+
+export const getListSetupInterfacesQueryOptions = <TData = Awaited<ReturnType<typeof listSetupInterfaces>>, TError = ErrorModel>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSetupInterfaces>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListSetupInterfacesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listSetupInterfaces>>> = ({ signal }) => listSetupInterfaces({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listSetupInterfaces>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListSetupInterfacesQueryResult = NonNullable<Awaited<ReturnType<typeof listSetupInterfaces>>>
+export type ListSetupInterfacesQueryError = ErrorModel
+
+
+/** @summary Network interfaces torrent traffic can be bound to (first run only) */
+export function useListSetupInterfaces<TData = Awaited<ReturnType<typeof listSetupInterfaces>>, TError = ErrorModel>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSetupInterfaces>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listSetupInterfaces>>,
+          TError,
+          Awaited<ReturnType<typeof listSetupInterfaces>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Network interfaces torrent traffic can be bound to (first run only) */
+export function useListSetupInterfaces<TData = Awaited<ReturnType<typeof listSetupInterfaces>>, TError = ErrorModel>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSetupInterfaces>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listSetupInterfaces>>,
+          TError,
+          Awaited<ReturnType<typeof listSetupInterfaces>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Network interfaces torrent traffic can be bound to (first run only) */
+export function useListSetupInterfaces<TData = Awaited<ReturnType<typeof listSetupInterfaces>>, TError = ErrorModel>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSetupInterfaces>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Network interfaces torrent traffic can be bound to (first run only) */
+export function useListSetupInterfaces<TData = Awaited<ReturnType<typeof listSetupInterfaces>>, TError = ErrorModel>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSetupInterfaces>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListSetupInterfacesQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+

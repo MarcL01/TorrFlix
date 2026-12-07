@@ -43,8 +43,15 @@ func (e *env) cookie(name string) string {
 
 func TestProfiles(t *testing.T) {
 	e := setup(t)
-	var me userJSON
-	e.json(t, "POST", "/api/setup", map[string]string{"username": "admin", "password": "pw-long-enough", "profileName": "Marc"}, 200, &me)
+	var res struct {
+		User       userJSON `json:"user"`
+		Restarting bool     `json:"restarting"`
+	}
+	e.json(t, "POST", "/api/setup", map[string]string{"username": "admin", "password": "pw-long-enough", "profileName": "Marc"}, 200, &res)
+	if res.Restarting {
+		t.Fatal("restart without a first-run config")
+	}
+	me := res.User
 	if me.Profile == nil || me.Profile.Name != "Marc" || !me.Profile.IsOwner || me.Profile.Avatar != "crimson" || me.Profile.HasPin {
 		t.Fatalf("setup profile: %+v", me.Profile)
 	}

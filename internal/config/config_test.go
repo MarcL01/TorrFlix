@@ -1,11 +1,14 @@
 package config
 
 import (
+	"flag"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+var update = flag.Bool("update", false, "rewrite torrflix.example.toml")
 
 func TestParseSize(t *testing.T) {
 	cases := map[string]int64{"": 0, "1024": 1024, "20GiB": 20 << 30, "500M": 500 << 20, "1.5KiB": 1536, "2MB": 2e6}
@@ -42,16 +45,73 @@ func TestDefaultsAndEnvOverride(t *testing.T) {
 	}
 }
 
-func TestExampleParsesAndHasNoListenPort(t *testing.T) {
-	if strings.Contains(ExampleTOML, "listen_port") {
+func TestRenderRoundTrips(t *testing.T) {
+	c := Defaults()
+	c.Auth.Disabled = true
+	c.Torrent.Interface = "wg0"
+	c.Torrent.DownloadsDir = `C:\Users\me\Movies "x"`
+	c.Torrent.CacheDir = "/mnt/fast/cache"
+	c.Torrent.PlaysCacheMax = "50GiB"
+	out := string(Render(c))
+	if strings.Contains(out, "listen_port") {
 		t.Fatal("listen_port was removed from the plan")
 	}
-	p := filepath.Join(t.TempDir(), "x.toml")
-	if err := WriteExample(p); err != nil {
+	p := filepath.Join(t.TempDir(), "sub", "x.toml")
+	st, err := Stage(p, []byte(out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(p); err == nil {
+		t.Fatal("staged file already in place")
+	}
+	if err := st.Commit(); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("TORRFLIX_DATA_DIR", t.TempDir())
-	if _, err := Load(p); err != nil {
+	got, err := Load(p)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if got.Path != p || got.NewPath != "" || !got.Auth.Disabled || got.Torrent.Interface != "wg0" ||
+		got.Torrent.DownloadsDir != c.Torrent.DownloadsDir || got.Torrent.CacheDir != "/mnt/fast/cache" || got.PlaysCacheMax() != 50<<30 {
+		t.Fatalf("%+v", got)
+	}
+	if !got.Env["data_dir"] || got.Env["torrent.interface"] || len(got.Env) != 1 {
+		t.Fatalf("env keys: %v", got.Env)
+	}
+}
+
+// The documented example is exactly what first-run setup writes with the defaults.
+// Regenerate with: go test ./internal/config -run TestExampleFile -update
+func TestExampleFile(t *testing.T) {
+	want := Render(Defaults())
+	p := filepath.Join("..", "..", "torrflix.example.toml")
+	if *update {
+		if err := os.WriteFile(p, want, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.ReplaceAll(string(got), "\r\n", "\n") != string(want) {
+		t.Fatal("torrflix.example.toml is out of date; run: go test ./internal/config -run TestExampleFile -update")
+	}
+}
+
+func TestMissingConfigGivesNewPath(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TORRFLIX_DATA_DIR", dir)
+	p := filepath.Join(dir, "nope.toml")
+	cfg, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Path != "" || cfg.NewPath != p {
+		t.Fatalf("path %q new %q", cfg.Path, cfg.NewPath)
+	}
+	if cfg.Torrent.CacheDir != filepath.Join(dir, "plays") {
+		t.Fatalf("cache dir %q", cfg.Torrent.CacheDir)
 	}
 }
