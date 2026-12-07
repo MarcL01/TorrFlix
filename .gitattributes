@@ -1,3 +1,6 @@
 # Migration files are checksummed in atlas.sum and embedded in the binary:
 # keep them byte-identical on every platform.
 ent/migrate/migrations/** text eol=lf
+
+# gofmt (and so `go run ./tools/ci check`) requires LF, even with core.autocrlf=true on Windows.
+*.go text eol=lf

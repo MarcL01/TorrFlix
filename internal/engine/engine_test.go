@@ -94,7 +94,7 @@ func newFixture(t *testing.T, seedFile string, withSeeder bool) *fixture {
 	f.bus = events.NewBroker()
 	f.dl = filepath.Join(root, "downloads")
 	f.eng = New(Config{DataDir: filepath.Join(root, "data"), DownloadsDir: f.dl, PlaysCacheMax: 1 << 30, MaxConnections: 50,
-		DHT: false, PEX: false, MetadataTimeout: 20 * time.Second}, d.Client, f.bus, nil, nil)
+		DHT: false, PEX: false, MetadataTimeout: 20 * time.Second, ListenHost: "127.0.0.1"}, d.Client, f.bus, nil, nil)
 	if err := f.eng.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -285,6 +285,9 @@ func TestInboundConnectionsRefused(t *testing.T) {
 			t.Fatalf("engine listens on TCP: %v", a)
 		}
 		if ua, ok := a.(*net.UDPAddr); ok {
+			if !ua.IP.IsLoopback() {
+				t.Fatalf("test engine socket not on loopback: %v", ua)
+			}
 			udpPort = ua.Port
 		}
 	}

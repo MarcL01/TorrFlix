@@ -72,6 +72,7 @@ func setupWith(t *testing.T, mod func(*config.Config)) *env {
 	cfg.DataDir = dir
 	cfg.Torrent.DownloadsDir = dir + "/dl"
 	cfg.Torrent.DHT = false
+	cfg.Torrent.ListenHost = "127.0.0.1"
 	if mod != nil {
 		mod(&cfg)
 	}

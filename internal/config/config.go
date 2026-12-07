@@ -27,6 +27,10 @@ type Torrent struct {
 	DownloadRateLimit string `toml:"download_rate_limit"`
 	DHT               bool   `toml:"dht"`
 	PEX               bool   `toml:"pex"`
+	// ListenHost pins the torrent client's sockets to one address when no interface is bound.
+	// Not configurable: tests set it to 127.0.0.1 so they never open sockets on the network
+	// (on Windows every fresh test binary that does triggers a firewall prompt).
+	ListenHost string `toml:"-"`
 }
 
 type FFmpeg struct {

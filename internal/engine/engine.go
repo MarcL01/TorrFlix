@@ -41,6 +41,9 @@ type Config struct {
 	MetadataTimeout time.Duration
 	// IdlePlayTimeout drops play torrents nobody reads (default 10 minutes).
 	IdlePlayTimeout time.Duration
+	// ListenHost pins the client's sockets to one address when no interface is bound (tests
+	// use 127.0.0.1). Empty means all interfaces.
+	ListenHost string
 }
 
 var (
@@ -219,6 +222,12 @@ func (e *Engine) clientConfig() (*torrent.ClientConfig, dialer.T) {
 		tcp = dialer.WithNetwork{Network: "tcp", Dialer: dialFunc(b.DialContext)}
 	} else {
 		tcp = dialer.WithNetwork{Network: "tcp", Dialer: &net.Dialer{FallbackDelay: -1, KeepAlive: -1}}
+		if h := e.cfg.ListenHost; h != "" {
+			cfg.ListenHost = func(string) string { return h }
+			if ip := net.ParseIP(h); ip != nil && ip.To4() != nil {
+				cfg.DisableIPv6 = true
+			}
+		}
 	}
 
 	return cfg, tcp

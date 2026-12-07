@@ -91,6 +91,7 @@ func New(ctx context.Context, cfg config.Config, version string, ui fs.FS, log *
 		DataDir: cfg.DataDir, DownloadsDir: cfg.Torrent.DownloadsDir, PlaysCacheMax: cfg.PlaysCacheMax(),
 		MaxConnections: cfg.Torrent.MaxConnections, DownloadRateLimit: cfg.DownloadRateLimit(),
 		DHT: cfg.Torrent.DHT, PEX: cfg.Torrent.PEX, UserAgent: "TorrFlix/" + version,
+		ListenHost: cfg.Torrent.ListenHost,
 	}, d.Client, a.Bus, binder, log)
 	if err := eng.Start(ctx); err != nil {
 		d.Close()
