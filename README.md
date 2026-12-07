@@ -20,7 +20,7 @@ connections are refused).
 - **Never seeds**: uploads disabled, inbound peers refused, torrents leave the swarm when complete
 - **VPN kill switch**: optionally bind all torrent traffic to one interface (`wg0`, `tun0`, …); traffic waits while it's down
 - **Cast from your own device**: Chromecast and AirPlay from the browser, or open in VLC / Infuse / IINA (or any player via `.m3u`)
-- **One binary**: no Docker, no CGo; runs as a service on Linux/macOS or in a terminal on Windows
+- **One binary**: no Docker, no CGo; [starts on boot](#start-on-boot) on Linux, macOS and Windows
 
 ## Screenshots
 
@@ -31,7 +31,7 @@ connections are refused).
 | ![Search results grouped by title](docs/screenshots/search.jpg) | ![Video player with cast and external player controls](docs/screenshots/player.jpg) |
 | **Search:** releases grouped under the title they belong to | **Player:** subtitles, speed, PiP, AirPlay, Chromecast, "Open in…" |
 | ![Downloads with live progress](docs/screenshots/downloads.jpg) | ![Indexer selection](docs/screenshots/indexers.jpg) |
-| **Downloads:** live progress, pause/resume, file picker, upload stuck at 0 B | **Indexers:** auto-discovered from Prowlarr, all on by default |
+| **Downloads:** live progress, add a magnet link, pause/resume, save files to your device, upload stuck at 0 B | **Search settings:** the Prowlarr API key is never shown again once saved; indexers are auto-discovered, all on by default |
 | ![Who's watching? profile picker](docs/screenshots/profiles.jpg) | ![Managing profiles in Settings](docs/screenshots/manage-profiles.jpg) |
 | **Profiles:** pick who's watching; locked profiles ask for their PIN | **Manage profiles:** names, colours and PINs; the owner adds and removes them |
 
@@ -248,7 +248,8 @@ environment variable `TORRFLIX_<SECTION>_<KEY>` (e.g. `TORRFLIX_TORRENT_INTERFAC
 
 There is no inbound listen port: TorrFlix only makes outbound peer connections.
 
-Prowlarr, TMDB and Trakt keys are stored in the database and edited in the UI.
+Prowlarr, TMDB and Trakt keys are stored in the database and set in the UI. Once saved they are
+write-only: the UI shows a mask and a **Replace** button, and the API never returns them.
 
 ## Reverse proxy
 
@@ -297,12 +298,12 @@ the normal route.
 
 ## Development
 
-Requirements: Go 1.27+, Node 22+, pnpm.
+Requirements: Go 1.27+, Node 24 (what CI uses) and pnpm (the version is pinned in `web/package.json`).
 
 ```sh
 go run ./cmd/torrflix --config ./torrflix.toml   # backend on :8080
-pnpm -C web install && pnpm -C web dev           # UI on :5173, proxies /api and /stream
-torrflix openapi > web/openapi.json && pnpm -C web gen:api   # after API changes
+pnpm -C web install && pnpm -C web dev           # UI on :5173, proxies the API and stream routes
+go run ./cmd/torrflix openapi > web/openapi.json && pnpm -C web gen:api   # after API changes
 ```
 
 Builds use `CGO_ENABLED=0` and `-tags nosqlite` (SQLite is the pure-Go modernc driver).
