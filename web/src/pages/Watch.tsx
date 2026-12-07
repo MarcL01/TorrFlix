@@ -30,19 +30,28 @@ import { Marquee } from '@/components/Marquee'
 
 const abs = (u: string) => new URL(u, window.location.origin).toString()
 
-/** External players reachable from the *client's* device — they can also cast to DLNA TVs. */
+/**
+ * External players reachable from the *client's* device — they can also cast to DLNA TVs.
+ *
+ * No `vlc://http://…` links: browsers parse "http" in there as the host and drop the
+ * empty port, so VLC receives "http//…" and can't open it. Desktop VLC doesn't
+ * register vlc:// anyway, so desktops get the .m3u playlist (VLC opens those);
+ * iOS uses VLC's x-callback link, which carries the stream URL percent-encoded.
+ */
 function externalPlayers(p: Playback) {
   const url = abs(p.castUrl)
   const enc = encodeURIComponent(url)
   const ua = navigator.userAgent
   const isAndroid = /Android/i.test(ua)
-  const isApple = /Mac|iPhone|iPad/i.test(ua)
+  const isIOS = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1)
+  const isMac = /Macintosh/i.test(ua) && !isIOS
+  const desktop = !isAndroid && !isIOS
   return [
-    isAndroid && { id: 'vlc-android', label: 'VLC (Android)', href: `intent:${url}#Intent;package=org.videolan.vlc;type=video/*;end` },
-    !isAndroid && { id: 'vlc', label: 'VLC', href: `vlc://${url}` },
-    isApple && { id: 'infuse', label: 'Infuse', href: `infuse://x-callback-url/play?url=${enc}` },
-    isApple && /Mac/i.test(ua) && { id: 'iina', label: 'IINA', href: `iina://weblink?url=${enc}` },
-    { id: 'm3u', label: 'Download playlist (.m3u)', href: abs(p.m3uUrl) },
+    isAndroid && { id: 'vlc-android', label: 'VLC', href: `intent:${url}#Intent;package=org.videolan.vlc;type=video/*;end` },
+    isIOS && { id: 'vlc-ios', label: 'VLC', href: `vlc-x-callback://x-callback-url/stream?url=${enc}` },
+    (isIOS || isMac) && { id: 'infuse', label: 'Infuse', href: `infuse://x-callback-url/play?url=${enc}` },
+    isMac && { id: 'iina', label: 'IINA', href: `iina://weblink?url=${enc}` },
+    { id: 'm3u', label: desktop ? 'VLC (opens a .m3u playlist)' : 'Download playlist (.m3u)', href: abs(p.m3uUrl) },
   ].filter(Boolean) as { id: string; label: string; href: string }[]
 }
 
