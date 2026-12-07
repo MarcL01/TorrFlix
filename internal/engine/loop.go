@@ -125,12 +125,12 @@ func (e *Engine) tick() {
 func (e *Engine) onComplete(h *handle) {
 	ctx := e.ctx
 	e.persistOne(ctx, h.id)
-	now := time.Now()
-	_ = e.db.Torrent.UpdateOneID(h.id).SetStatus("completed").SetCompletedAt(now).Exec(ctx)
 	e.log.Info("torrent complete; dropping from swarm", "id", h.id, "name", h.t.Name())
 	if h.readers.Load() == 0 {
+		// Before reporting completed, so the files already have their final names and place.
 		e.finishDrop(h)
 	}
+	_ = e.db.Torrent.UpdateOneID(h.id).SetStatus("completed").SetCompletedAt(time.Now()).Exec(ctx)
 	e.emitUpdated(ctx, h.id)
 }
 
