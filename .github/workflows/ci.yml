@@ -31,6 +31,10 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: go run ./tools/ci check
+      # The release packs the Linux binaries with UPX; make sure a packed one still runs.
+      - uses: ./.github/actions/upx
+      - name: Packed build runs
+        run: go run ./tools/ci build --skip-web --targets linux/amd64 --upx upx --version ci-check
 
   test:
     name: test (${{ matrix.os }})

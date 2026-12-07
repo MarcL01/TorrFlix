@@ -1,10 +1,15 @@
 package api
 
 import (
+	"compress/gzip"
+	"io"
 	"io/fs"
+	"mime"
 	"net/http"
 	"path"
+	"strconv"
 	"strings"
+	"time"
 )
 
 const fallbackPage = `<!doctype html><html><head><meta charset="utf-8"><title>TorrFlix</title>
@@ -17,7 +22,8 @@ main{max-width:34rem;padding:2rem}code{background:#1c1c24;padding:.15rem .4rem;b
 <p>The API is available: <a href="/api/docs">/api/docs</a></p></main></body></html>`
 
 // SPAHandler serves the embedded UI with an index.html fallback for client routes and
-// immutable caching for hashed assets.
+// immutable caching for hashed assets. The build stores text assets gzipped
+// (x.js as x.js.gz): those bytes go out as they are, with Content-Encoding.
 func SPAHandler(dist fs.FS) http.Handler {
 	fileServer := http.FileServerFS(dist)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -30,12 +36,15 @@ func SPAHandler(dist fs.FS) http.Handler {
 		if p == "" {
 			p = "index.html"
 		}
-		if st, err := fs.Stat(dist, p); err == nil && !st.IsDir() {
+		cache := func() {
 			if strings.HasPrefix(p, "assets/") {
 				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 			} else if p == "index.html" {
 				w.Header().Set("Cache-Control", "no-cache")
 			}
+		}
+		if st, err := fs.Stat(dist, p); err == nil && !st.IsDir() {
+			cache()
 			if p == "index.html" {
 				r2 := r.Clone(r.Context())
 				r2.URL.Path = "/"
@@ -43,6 +52,12 @@ func SPAHandler(dist fs.FS) http.Handler {
 				return
 			}
 			fileServer.ServeHTTP(w, r)
+			return
+		}
+		if f, err := dist.Open(p + ".gz"); err == nil {
+			defer f.Close()
+			cache()
+			serveGzipped(w, r, p, f)
 			return
 		}
 		// Missing static asset: 404, never the SPA shell.
@@ -60,4 +75,51 @@ func SPAHandler(dist fs.FS) http.Handler {
 		}
 		_, _ = w.Write(b)
 	})
+}
+
+// serveGzipped sends a gzipped asset: as stored to clients that take gzip
+// (every browser), decompressed for the rare one that doesn't.
+func serveGzipped(w http.ResponseWriter, r *http.Request, name string, f fs.File) {
+	h := w.Header()
+	ct := mime.TypeByExtension(path.Ext(name))
+	if ct == "" {
+		ct = "application/octet-stream"
+	}
+	h.Set("Content-Type", ct)
+	h.Add("Vary", "Accept-Encoding")
+	if acceptsGzip(r.Header.Get("Accept-Encoding")) {
+		if rs, ok := f.(io.ReadSeeker); ok {
+			h.Set("Content-Encoding", "gzip")
+			http.ServeContent(w, r, "", time.Time{}, rs)
+			return
+		}
+	}
+	zr, err := gzip.NewReader(f)
+	if err != nil {
+		http.Error(w, "corrupt asset", http.StatusInternalServerError)
+		return
+	}
+	defer zr.Close()
+	if r.Method == http.MethodHead {
+		return
+	}
+	_, _ = io.Copy(w, zr)
+}
+
+// acceptsGzip reads an Accept-Encoding header: gzip (or *) not refused with q=0.
+func acceptsGzip(header string) bool {
+	for _, part := range strings.Split(header, ",") {
+		coding, params, _ := strings.Cut(strings.TrimSpace(part), ";")
+		coding = strings.ToLower(strings.TrimSpace(coding))
+		if coding != "gzip" && coding != "*" {
+			continue
+		}
+		if v, ok := strings.CutPrefix(strings.ReplaceAll(strings.ToLower(params), " ", ""), "q="); ok {
+			if q, err := strconv.ParseFloat(v, 64); err == nil && q == 0 {
+				continue // explicitly refused
+			}
+		}
+		return true
+	}
+	return false
 }

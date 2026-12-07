@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -36,6 +37,11 @@ func (t target) binary() string {
 	return name
 }
 
+// packs reports whether the binary is UPX-compressed (--upx). Linux only:
+// UPX refuses macOS (packed binaries break code signing), and packed Windows
+// executables are often flagged by antivirus.
+func (t target) packs() bool { return t.os == "linux" }
+
 // targets are the published platforms.
 var targets = []target{
 	{"linux", "amd64"}, {"linux", "arm64"},
@@ -49,6 +55,7 @@ func cmdBuild(args []string) error {
 	only := fs.String("targets", "", "comma-separated os/arch subset, e.g. linux/amd64,darwin/arm64")
 	out := fs.String("out", "dist", "output directory (emptied first)")
 	skipWeb := fs.Bool("skip-web", false, "reuse the existing web/dist instead of rebuilding the UI")
+	upx := fs.String("upx", "", "UPX executable: compress the Linux binaries with it (--best --lzma)")
 	_ = fs.Parse(args)
 
 	list, err := pickTargets(*only)
@@ -80,6 +87,11 @@ func cmdBuild(args []string) error {
 			"-ldflags", "-s -w -X main.version="+*version, "-o", path, "./cmd/torrflix"); err != nil {
 			return err
 		}
+		if *upx != "" && t.packs() {
+			if err := pack(*upx, path, t, *version); err != nil {
+				return err
+			}
+		}
 		sum, err := sha256File(path)
 		if err != nil {
 			return err
@@ -90,6 +102,37 @@ func cmdBuild(args []string) error {
 		return err
 	}
 	fmt.Printf("\nbuilt %d binaries into %s/ (version %s)\n", len(list), *out, *version)
+	return nil
+}
+
+// pack compresses a binary with UPX, checks the result unpacks, and, when it
+// runs on this machine, that it still starts and reports its version.
+func pack(upx, path string, t target, version string) error {
+	before, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if err := run(nil, upx, "-q", "--best", "--lzma", path); err != nil {
+		return fmt.Errorf("upx %s: %w", path, err)
+	}
+	if err := run(nil, upx, "-q", "-t", path); err != nil {
+		return fmt.Errorf("upx -t %s: %w", path, err)
+	}
+	after, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("    packed %s: %.1f MB -> %.1f MB\n", filepath.Base(path), float64(before.Size())/1e6, float64(after.Size())/1e6)
+	if t.os == runtime.GOOS && t.arch == runtime.GOARCH {
+		got, err := output(path, "version")
+		if err != nil {
+			return fmt.Errorf("packed %s doesn't run: %w", path, err)
+		}
+		if strings.TrimSpace(got) != version {
+			return fmt.Errorf("packed %s reports version %q, want %q", path, got, version)
+		}
+		fmt.Printf("    packed %s runs (version %s)\n", filepath.Base(path), version)
+	}
 	return nil
 }
 
