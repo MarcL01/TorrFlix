@@ -107,3 +107,59 @@ func GuessLang(name string) string {
 	}
 	return ""
 }
+
+var reVTTTime = regexp.MustCompile(`(?:(\d+):)?(\d{2}):(\d{2})\.(\d{3})`)
+
+// ShiftVTT moves every cue `by` seconds earlier, for a video that starts `by`
+// seconds into the file (a remux restarted at a seek). Cues that end before the
+// new start are dropped; ones that straddle it start at 0.
+func ShiftVTT(vtt []byte, by float64) []byte {
+	if by <= 0 {
+		return vtt
+	}
+	parse := func(s string) float64 {
+		p := reVTTTime.FindStringSubmatch(s)
+		if p == nil {
+			return -1
+		}
+		h, _ := strconv.Atoi(p[1])
+		m, _ := strconv.Atoi(p[2])
+		sec, _ := strconv.Atoi(p[3])
+		ms, _ := strconv.Atoi(p[4])
+		return float64(h*3600+m*60+sec) + float64(ms)/1000
+	}
+	format := func(t float64) string {
+		ms := int64(t*1000 + 0.5)
+		return fmt.Sprintf("%02d:%02d:%02d.%03d", ms/3600000, ms/60000%60, ms/1000%60, ms%1000)
+	}
+	s := strings.ReplaceAll(strings.ReplaceAll(string(vtt), "\r\n", "\n"), "\r", "\n")
+	var out strings.Builder
+	for _, block := range strings.Split(s, "\n\n") {
+		lines := strings.Split(block, "\n")
+		keep := true
+		for i, line := range lines {
+			from, rest, ok := strings.Cut(line, "-->")
+			if !ok {
+				continue
+			}
+			start, end := parse(from), parse(rest)
+			if start < 0 || end < 0 {
+				break
+			}
+			start, end = max(0, start-by), end-by
+			if end <= 0 {
+				keep = false
+				break
+			}
+			// Keep cue settings ("line:90% align:center") that follow the end time.
+			settings := strings.TrimSpace(reVTTTime.ReplaceAllString(rest, ""))
+			lines[i] = strings.TrimSpace(format(start) + " --> " + format(end) + " " + settings)
+			break
+		}
+		if keep && strings.TrimSpace(block) != "" {
+			out.WriteString(strings.Join(lines, "\n"))
+			out.WriteString("\n\n")
+		}
+	}
+	return []byte(out.String())
+}

@@ -110,11 +110,22 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 	}
 }
 
-// remux streams a fragmented-MP4 remux (video copied, audio -> AAC) through ffmpeg.
+// remux streams the file as fragmented MP4 through ffmpeg. Query parameters:
+// v (copy | hvc1 | h264, see RemuxOptions), audio (aac | copy) and t, the
+// position in seconds to start from (how the player seeks: a new request).
 func (h *Handler) remux(w http.ResponseWriter, r *http.Request, tid, idx int) {
 	if h.FFmpeg == nil || !h.FFmpeg.Available {
 		http.Error(w, "ffmpeg is not available on this server", http.StatusNotImplemented)
 		return
+	}
+	q := r.URL.Query()
+	o := RemuxOptions{Video: VideoCopy, AudioAAC: q.Get("audio") != "copy"}
+	switch v := q.Get("v"); v {
+	case VideoHVC1, VideoH264:
+		o.Video = v
+	}
+	if t, err := strconv.ParseFloat(q.Get("t"), 64); err == nil && t > 0 && t < 1e6 {
+		o.Start = t
 	}
 	m, err := h.Eng.OpenFile(r.Context(), tid, idx)
 	if err != nil {
@@ -122,11 +133,21 @@ func (h *Handler) remux(w http.ResponseWriter, r *http.Request, tid, idx int) {
 		return
 	}
 	defer m.Close()
-	if sc, ok := m.ReadSeekCloser.(interface{ SetContext(context.Context) }); ok {
-		sc.SetContext(r.Context())
+	cmd := exec.CommandContext(r.Context(), h.FFmpeg.Path)
+	if h.LocalBase != "" {
+		// Read over our own range-capable HTTP stream, so ffmpeg can jump straight
+		// to the start position (and to the index at the end of an MP4).
+		tok := h.Signer.Sign(Claims{TorrentID: tid, FileIndex: idx, Expires: time.Now().Add(TokenTTL)})
+		o.Input = fmt.Sprintf("%s/s/%s/%s", h.LocalBase, tok, url.PathEscape(m.Name))
+	} else {
+		if sc, ok := m.ReadSeekCloser.(interface{ SetContext(context.Context) }); ok {
+			sc.SetContext(r.Context())
+		}
+		cmd.Stdin = io.NewSectionReader(readerAt{m}, 0, m.Size)
 	}
-	cmd := exec.CommandContext(r.Context(), h.FFmpeg.Path, RemuxArgs(r.URL.Query().Get("audio") != "copy")...)
-	cmd.Stdin = io.NewSectionReader(readerAt{m}, 0, m.Size)
+	cmd.Args = append(cmd.Args, RemuxArgs(o)...)
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		http.Error(w, err.Error(), 500)
@@ -154,7 +175,10 @@ func (h *Handler) remux(w http.ResponseWriter, r *http.Request, tid, idx int) {
 			break
 		}
 	}
-	_ = cmd.Wait()
+	if err := cmd.Wait(); err != nil && r.Context().Err() == nil {
+		h.Log.Warn("remux", "torrent", tid, "file", idx, "video", o.Video, "start", o.Start, "err", err,
+			"ffmpeg", strings.TrimSpace(stderr.String()))
+	}
 }
 
 // readerAt adapts a sequential ReadSeeker to ReaderAt for io.SectionReader.
@@ -291,7 +315,11 @@ func (h *Handler) subtitle(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/vtt; charset=utf-8")
 	w.Header().Set("Cache-Control", "private, max-age=3600")
-	_, _ = w.Write(ToVTT(media.Ext(f.Name), data))
+	vtt := ToVTT(media.Ext(f.Name), data)
+	if shift, err := strconv.ParseFloat(r.URL.Query().Get("shift"), 64); err == nil && shift > 0 && shift < 1e6 {
+		vtt = ShiftVTT(vtt, shift) // the remuxed video was restarted this far in
+	}
+	_, _ = w.Write(vtt)
 }
 
 // ---- playback description ----------------------------------------------
@@ -323,9 +351,18 @@ func (h *Handler) Playback(ctx context.Context, userID, profileID, tid, idx int,
 		Title:     h.title(ctx, tid, v.Name),
 		Poster:    v.Poster, Background: v.Background,
 	}
-	pb.BrowserPlayable = h.browserPlayable(ctx, f.Name, tok, name)
+	var pi ProbeInfo
+	if h.FFmpeg != nil && h.FFmpeg.ProbePath != "" && h.LocalBase != "" {
+		pi, _ = h.FFmpeg.Probe(ctx, fmt.Sprintf("%s/s/%s/%s", h.LocalBase, tok, name))
+		pb.VideoCodec, pb.VideoBitDepth, pb.DurationSec = pi.Video, pi.BitDepth(), pi.Duration
+	}
+	pb.BrowserPlayable = browserPlayable(f.Name, pi)
 	if !pb.BrowserPlayable && h.FFmpeg != nil && h.FFmpeg.Available {
-		pb.RemuxURL = fmt.Sprintf("/stream/%d/%d/remux.mp4?audio=aac", tid, idx)
+		audio := "aac"
+		if pi.Audio == "aac" || pi.Audio == "mp3" {
+			audio = "copy" // already fine for every browser
+		}
+		pb.RemuxURL = fmt.Sprintf("/stream/%d/%d/remux.mp4?audio=%s", tid, idx, audio)
 	}
 	for _, s := range v.Files {
 		if !s.IsSubtitle {
@@ -348,23 +385,21 @@ func (h *Handler) Playback(ctx context.Context, userID, profileID, tid, idx int,
 	return pb, nil
 }
 
-// browserPlayable decides whether a file can be fed to <video> directly: ffprobe when
-// available, else container + release-name heuristics.
-func (h *Handler) browserPlayable(ctx context.Context, name, token, escName string) bool {
+// browserPlayable decides whether a file can be fed to <video> directly: by its
+// probed codecs when ffprobe answered, else by container and release-name hints.
+func browserPlayable(name string, pi ProbeInfo) bool {
 	if !media.BrowserPlayableContainer(name) {
 		return false
 	}
-	if h.FFmpeg != nil && h.FFmpeg.ProbePath != "" && h.LocalBase != "" {
-		if v, a, err := h.FFmpeg.Probe(ctx, fmt.Sprintf("%s/s/%s/%s", h.LocalBase, token, escName)); err == nil && v != "" {
-			okV := v == "h264" || v == "vp8" || v == "vp9" || v == "av1"
-			okA := a == "" || a == "aac" || a == "mp3" || a == "opus" || a == "vorbis" || a == "flac"
-			return okV && okA
-		}
+	if pi.Video != "" {
+		okV := (pi.Video == "h264" && pi.BitDepth() <= 8) || pi.Video == "vp8" || pi.Video == "vp9" || pi.Video == "av1"
+		okA := pi.Audio == "" || pi.Audio == "aac" || pi.Audio == "mp3" || pi.Audio == "opus" || pi.Audio == "vorbis" || pi.Audio == "flac"
+		return okV && okA
 	}
-	pi := release.Parse(name)
-	switch pi.Audio {
+	rel := release.Parse(name)
+	switch rel.Audio {
 	case "DD", "DD+", "DD 5.1", "DD+ 5.1", "DD 7.1", "DD+ 7.1", "AC3", "DTS", "DTS-HD", "DTS:X", "TrueHD", "Atmos":
 		return false
 	}
-	return pi.Codec != "HEVC" && pi.Codec != "XVID"
+	return rel.Codec != "HEVC" && rel.Codec != "XVID"
 }

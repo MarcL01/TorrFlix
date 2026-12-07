@@ -139,10 +139,8 @@ func New(ctx context.Context, cfg config.Config, version string, ui fs.FS, log *
 		return nil, fmt.Errorf("listen %s: %w", cfg.Listen, err)
 	}
 	a.ln, a.Addr = ln, ln.Addr()
-	_, port, _ := net.SplitHostPort(ln.Addr().String())
-
 	sh := &stream.Handler{Eng: eng, DB: d.Client, Signer: stream.NewSigner(secret), FFmpeg: ff, Log: log,
-		LocalBase: "http://127.0.0.1:" + port}
+		LocalBase: localBase(ln.Addr())}
 	srv := &api.Server{Version: version, Cfg: cfg, DB: d.Client, Auth: authSvc, Settings: st, Search: searchSvc, Meta: metaSvc,
 		Eng: eng, Bus: a.Bus, Stream: sh, FFmpeg: ff, BootID: newBootID(), FirstRun: firstRun, Restart: a.RequestRestart}
 	srv.Init()
@@ -285,4 +283,14 @@ func newBootID() string {
 	b := make([]byte, 8)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
+}
+
+// localBase is the URL ffmpeg/ffprobe use to read streams from this server:
+// loopback when listening on all interfaces, else the one address we listen on.
+func localBase(a net.Addr) string {
+	host, port, _ := net.SplitHostPort(a.String())
+	if ip := net.ParseIP(host); ip == nil || ip.IsUnspecified() {
+		host = "127.0.0.1"
+	}
+	return "http://" + net.JoinHostPort(host, port)
 }

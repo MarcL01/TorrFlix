@@ -133,7 +133,10 @@ instead: `sudo usermod -aG media torrflix`. The group also needs write access.
   after editing it.
 - To change the unit's flags, `uninstall` and `install` again; editing the unit by hand also works.
 - Optional: install `ffmpeg` (`sudo apt install ffmpeg`) so files browsers can't play natively
-  still stream.
+  still stream. MKV and surround audio are repackaged on the fly, which costs almost nothing.
+  Video the browser can't decode, like x265/HEVC in Firefox or most Linux browsers, is converted
+  to H.264 while you watch. That takes real CPU: a recent x86 handles 1080p easily, a Raspberry Pi
+  doesn't. Restart TorrFlix after installing it.
 
 </details>
 
@@ -244,7 +247,7 @@ environment variable `TORRFLIX_<SECTION>_<KEY>` (e.g. `TORRFLIX_TORRENT_INTERFAC
 | `torrent.max_connections` | `200` | Peer connections per torrent |
 | `torrent.download_rate_limit` | empty | e.g. `10MiB` (per second); empty = unlimited |
 | `torrent.dht`, `torrent.pex` | `true` | Peer discovery |
-| `ffmpeg.path` | empty | ffmpeg for remuxing non-browser-playable files; looked up on `PATH` when empty |
+| `ffmpeg.path` | empty | ffmpeg for files browsers can't play (repackaged, or converted to H.264 when the browser can't decode the video); looked up on `PATH` when empty, with `ffprobe` next to it |
 
 There is no inbound listen port: TorrFlix only makes outbound peer connections.
 

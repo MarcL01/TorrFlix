@@ -397,7 +397,10 @@ type Playback struct {
 	M3UURL          string     `json:"m3uUrl"`
 	Mime            string     `json:"mime"`
 	BrowserPlayable bool       `json:"browserPlayable"`
-	RemuxURL        string     `json:"remuxUrl,omitempty"`
+	RemuxURL        string     `json:"remuxUrl,omitempty" doc:"ffmpeg remux; add v=copy|hvc1|h264 and t=<seconds> to start elsewhere"`
+	VideoCodec      string     `json:"videoCodec,omitempty" doc:"ffprobe codec name, e.g. h264, hevc, av1"`
+	VideoBitDepth   int        `json:"videoBitDepth,omitempty"`
+	DurationSec     float64    `json:"durationSec,omitempty" doc:"from ffprobe; the remux stream itself carries no duration"`
 	Subtitles       []Subtitle `json:"subtitles"`
 	ResumeAt        *float64   `json:"resumeAt,omitempty"`
 	Title           string     `json:"title"`

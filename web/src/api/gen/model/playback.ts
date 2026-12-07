@@ -12,12 +12,18 @@ export interface Playback {
   background?: string;
   browserPlayable: boolean;
   castUrl: string;
+  /** from ffprobe; the remux stream itself carries no duration */
+  durationSec?: number;
   m3uUrl: string;
   mime: string;
   poster?: string;
+  /** ffmpeg remux; add v=copy|hvc1|h264 and t=<seconds> to start elsewhere */
   remuxUrl?: string;
   resumeAt?: number;
   streamUrl: string;
   subtitles: Subtitle[];
   title: string;
+  videoBitDepth?: number;
+  /** ffprobe codec name, e.g. h264, hevc, av1 */
+  videoCodec?: string;
 }

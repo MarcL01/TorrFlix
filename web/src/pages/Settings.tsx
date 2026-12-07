@@ -377,7 +377,7 @@ function ServerPanel() {
           </span>
         </Row>
         <Row k="ffmpeg">
-          {s.ffmpeg.available ? `Available (${s.ffmpeg.version ?? 'unknown version'}) — MKV/HEVC/DTS remuxed for the browser` : 'Not found — unsupported formats open in an external player'}
+          {s.ffmpeg.available ? `Available (${s.ffmpeg.version ?? 'unknown version'}) — MKV and surround audio repackaged, HEVC converted when the browser can’t decode it` : 'Not found — unsupported formats open in an external player'}
         </Row>
         <Row k="Authentication">{s.authDisabled ? 'Disabled (trusted reverse proxy)' : 'Built-in admin account'}</Row>
       </dl>
