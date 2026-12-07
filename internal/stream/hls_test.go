@@ -9,8 +9,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -229,7 +231,7 @@ func TestRemuxArgsKeepTime(t *testing.T) {
 	a := RemuxArgs(RemuxOptions{Input: "in", Start: 754.01, Video: VideoHVC1, KeepTime: true})
 	j := strings.Join(a, " ")
 	if !strings.Contains(j, "-ss 754.010 -i in") || !strings.Contains(j, "-output_ts_offset 754.010") ||
-		!strings.Contains(j, "-avoid_negative_ts make_non_negative") || strings.Contains(j, "make_zero") {
+		!strings.Contains(j, "-avoid_negative_ts make_non_negative") || strings.Contains(j, "make_zero") || !strings.Contains(j, "+frag_discont") {
 		t.Fatalf("args: %s", j)
 	}
 }
@@ -295,7 +297,9 @@ func TestHLSWithRealFFmpeg(t *testing.T) {
 				end = s.bounds[n+1]
 			}
 			t.Logf("%s segment %3d: plan %8.3f-%8.3f, fragments %8.3f..%8.3f, %5d KB, %v", mode, n, s.bounds[n], end, first, last, len(seg)>>10, time.Since(t0).Round(time.Millisecond))
-			if first < s.bounds[n]-0.15 || first > s.bounds[n]+0.15 || last >= end {
+			// Presentation times sit a few frames after the plan (B-frame delay, which
+			// the edit list in init.mp4 takes back); never before it, never past its end.
+			if first < s.bounds[n]-0.15 || first > s.bounds[n]+0.25 || last >= end {
 				t.Errorf("%s segment %d does not match the plan", mode, n)
 			}
 			_ = os.WriteFile(filepath.Join(out, fmt.Sprintf("%s-%d.m4s", mode, n)), seg, 0o644)
@@ -305,4 +309,127 @@ func TestHLSWithRealFFmpeg(t *testing.T) {
 		s.stop()
 	}
 	t.Logf("segments written to %s", out)
+}
+
+// With the same variables, ffmpeg's own HLS reader must decode the playlist
+// from the start and from the middle without errors.
+func TestHLSPlaylistDecodesInFFmpeg(t *testing.T) {
+	ff, path := os.Getenv("TORRFLIX_TEST_FFMPEG"), os.Getenv("TORRFLIX_TEST_MKV")
+	if ff == "" || path == "" {
+		t.Skip("set TORRFLIX_TEST_FFMPEG and TORRFLIX_TEST_MKV")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := matroska.ReadMeta(context.Background(), f, path, matroska.WithKeyframeIndex())
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pi := fromContainer(c)
+	src := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, path) }))
+	defer src.Close()
+	for _, mode := range []string{VideoHVC1, VideoH264} {
+		s := newHLSSession(hlsKey{1, 0, mode}, pi)
+		s.input, s.ffmpeg = src.URL+"/media.mkv", ff
+		hls := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			name := strings.TrimPrefix(r.URL.Path, "/")
+			var b []byte
+			var err error
+			switch {
+			case name == "index.m3u8":
+				_, _ = io.WriteString(w, hlsPlaylist(s.bounds, pi.Duration))
+				return
+			case name == "init.mp4":
+				b, err = s.initSegment(r.Context())
+			default:
+				n, _ := strconv.Atoi(strings.TrimSuffix(name, ".m4s"))
+				b, err = s.segment(r.Context(), n)
+			}
+			if err != nil {
+				http.Error(w, err.Error(), 503)
+				return
+			}
+			_, _ = w.Write(b)
+		}))
+		for _, at := range []string{"0", "1700"} {
+			t0 := time.Now()
+			cmd := exec.Command(ff, "-hide_banner", "-v", "error", "-ss", at, "-i", hls.URL+"/index.m3u8", "-t", "15", "-f", "null", "-")
+			out, err := cmd.CombinedOutput()
+			t.Logf("%s from %ss: %v in %v %s", mode, at, err, time.Since(t0).Round(time.Millisecond), strings.TrimSpace(string(out)))
+			if err != nil || len(bytes.TrimSpace(out)) > 0 {
+				t.Errorf("%s from %ss: ffmpeg reported problems", mode, at)
+			}
+		}
+		hls.Close()
+		s.stop()
+	}
+}
+
+// TORRFLIX_TEST_SERVE=127.0.0.1:8097 (plus the two variables above) serves the
+// file as HLS at /<mode>/index.m3u8 for a few minutes, to try in a browser.
+func TestHLSServeForBrowser(t *testing.T) {
+	addr, ff, path := os.Getenv("TORRFLIX_TEST_SERVE"), os.Getenv("TORRFLIX_TEST_FFMPEG"), os.Getenv("TORRFLIX_TEST_MKV")
+	if addr == "" || ff == "" || path == "" {
+		t.Skip("set TORRFLIX_TEST_SERVE, TORRFLIX_TEST_FFMPEG and TORRFLIX_TEST_MKV")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := matroska.ReadMeta(context.Background(), f, path, matroska.WithKeyframeIndex())
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pi := fromContainer(c)
+	src := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, path) }))
+	defer src.Close()
+	sessions := map[string]*hlsSession{}
+	for _, mode := range []string{VideoHVC1, VideoH264} {
+		s := newHLSSession(hlsKey{1, 0, mode}, pi)
+		s.input, s.ffmpeg = src.URL+"/media.mkv", ff
+		s.onFailed = func(err error, stderr string) { t.Logf("%s ffmpeg: %v %s", mode, err, stderr) }
+		sessions[mode] = s
+		defer s.stop()
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `<!doctype html><video id=v controls muted playsinline style="width:640px"></video>`)
+	})
+	mux.HandleFunc("GET /{mode}/{file}", func(w http.ResponseWriter, r *http.Request) {
+		s := sessions[r.PathValue("mode")]
+		if s == nil {
+			http.NotFound(w, r)
+			return
+		}
+		name := r.PathValue("file")
+		var b []byte
+		var err error
+		switch {
+		case name == "index.m3u8":
+			w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
+			_, _ = io.WriteString(w, hlsPlaylist(s.bounds, pi.Duration))
+			return
+		case name == "init.mp4":
+			b, err = s.initSegment(r.Context())
+		default:
+			n, _ := strconv.Atoi(strings.TrimSuffix(name, ".m4s"))
+			b, err = s.segment(r.Context(), n)
+		}
+		t.Logf("%s %s -> %d bytes %v", r.PathValue("mode"), name, len(b), err)
+		if err != nil {
+			http.Error(w, err.Error(), 503)
+			return
+		}
+		w.Header().Set("Content-Type", "video/mp4")
+		_, _ = w.Write(b)
+	})
+	srv := &http.Server{Addr: addr, Handler: mux}
+	go func() { time.Sleep(4 * time.Minute); _ = srv.Close() }()
+	t.Logf("serving on http://%s/", addr)
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		t.Fatal(err)
+	}
 }

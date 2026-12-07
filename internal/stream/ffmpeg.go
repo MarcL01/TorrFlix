@@ -175,6 +175,10 @@ func RemuxArgs(o RemuxOptions) []string {
 	} else {
 		a = append(a, "-avoid_negative_ts", "make_zero")
 	}
-	return append(a,
-		"-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1")
+	flags := "frag_keyframe+empty_moov+default_base_moof"
+	if o.KeepTime {
+		// Without frag_discont the muxer restarts fragment decode times at 0.
+		flags += "+frag_discont"
+	}
+	return append(a, "-movflags", flags, "-f", "mp4", "pipe:1")
 }

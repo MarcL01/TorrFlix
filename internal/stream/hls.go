@@ -266,8 +266,10 @@ func (s *hlsSession) runFFmpeg(ctx context.Context, p *hlsProducer) error {
 	if p.from > 0 {
 		o.Start = s.bounds[p.from]
 		if s.key.mode != VideoH264 {
-			// Copying, ffmpeg starts at the keyframe at or before -ss: aim just past it.
-			o.Start += 0.01
+			// Copying, ffmpeg starts at the last keyframe before -ss, and for
+			// formats like MKV it looks about 0.13 s earlier still (to allow for
+			// B-frames): aim far enough past the segment's keyframe to land on it.
+			o.Start += 0.25
 		}
 	}
 	cmd := exec.CommandContext(ctx, s.ffmpeg, RemuxArgs(o)...)
@@ -343,7 +345,9 @@ func (s *hlsSession) add(ctx context.Context, p *hlsProducer, seg int, frag []by
 	if s.prod != p {
 		return context.Canceled
 	}
-	seg = max(seg, p.from)
+	if seg < p.from {
+		return nil // before where this run was asked to start (a seek landing early)
+	}
 	if seg > p.cur {
 		if p.buf != nil {
 			s.segs[p.cur] = p.buf
@@ -416,8 +420,11 @@ func videoTrack(moov []byte) (uint32, uint32, error) {
 	return pick.Tkhd.TrackID, pick.Mdia.Mdhd.Timescale, nil
 }
 
-// fragmentTime is the decode time of a fragment's video (or first) track.
-func fragmentTime(moof []byte, trackID uint32) (uint64, error) {
+// fragmentTime is when a fragment's video (or first) track starts showing, in
+// track timescale units: its decode time plus the first sample's composition
+// offset (with B-frames a keyframe is decoded a few frames before it is shown,
+// and the keyframe index and the playlist are in presentation time).
+func fragmentTime(moof []byte, trackID uint32) (int64, error) {
 	b, err := mp4.DecodeBox(0, bytes.NewReader(moof))
 	if err != nil {
 		return 0, err
@@ -435,7 +442,11 @@ func fragmentTime(moof []byte, trackID uint32) (uint64, error) {
 	if pick.Tfdt == nil {
 		return 0, errors.New("hls: fragment without a decode time")
 	}
-	return pick.Tfdt.BaseMediaDecodeTime(), nil
+	t := int64(pick.Tfdt.BaseMediaDecodeTime())
+	if pick.Trun != nil && len(pick.Trun.Samples) > 0 {
+		t += int64(pick.Trun.Samples[0].CompositionTimeOffset)
+	}
+	return t, nil
 }
 
 // ---- HTTP -----------------------------------------------------------------------
