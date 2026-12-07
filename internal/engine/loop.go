@@ -137,6 +137,7 @@ func (e *Engine) onComplete(h *handle) {
 func (e *Engine) finishDrop(h *handle) {
 	e.persistOne(e.ctx, h.id)
 	e.dropHandle(h.id)
+	e.finalizePartFiles(e.ctx, h.id)
 	// Move finished promoted downloads out of the plays cache.
 	if row, err := e.db.Torrent.Get(e.ctx, h.id); err == nil && row.Mode == "download" {
 		if err := e.relocate(e.ctx, h.id); err != nil {

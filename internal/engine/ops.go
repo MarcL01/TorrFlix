@@ -572,6 +572,29 @@ func (e *Engine) clearCompletion(ih string) {
 	}
 }
 
+// finalizePartFiles gives complete files their final name. The storage renames name.part to name
+// as a file's last piece completes, but on Windows that fails while another handle still has the
+// file open, and a finished torrent is dropped at once, so the storage never retries. A leftover
+// .part would also make the next start download the file again. Call after dropping the handle.
+func (e *Engine) finalizePartFiles(ctx context.Context, id int) {
+	row, err := e.db.Torrent.Query().Where(enttorrent.ID(id)).WithFiles().Only(ctx)
+	if err != nil {
+		return
+	}
+	for _, f := range row.Edges.Files {
+		if f.BytesCompleted < f.Size {
+			continue
+		}
+		p := filepath.Join(row.SaveDir, filepath.FromSlash(f.Path))
+		if _, err := os.Stat(p); err == nil {
+			continue
+		}
+		if err := renameRetry(p+".part", p); err != nil && !os.IsNotExist(err) {
+			e.log.Warn("finalize file", "id", id, "file", f.Path, "err", err)
+		}
+	}
+}
+
 // moveTree renames src to dst, falling back to copy+delete across volumes.
 func moveTree(src, dst string) error {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
@@ -591,7 +614,7 @@ func moveTree(src, dst string) error {
 		}
 		dst = dst + ".moved"
 	}
-	if err := os.Rename(src, dst); err == nil {
+	if err := renameRetry(src, dst); err == nil {
 		return nil
 	}
 	st, err := os.Stat(src)

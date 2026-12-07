@@ -82,8 +82,11 @@ func setupWith(t *testing.T, mod func(*config.Config)) *env {
 	}
 	a.Meta.CinemetaBase = cinemeta.URL
 	ctx, cancel := context.WithCancel(context.Background())
-	go a.Serve(ctx)
-	t.Cleanup(func() { cancel(); time.Sleep(100 * time.Millisecond) })
+	served := make(chan struct{})
+	go func() { a.Serve(ctx); close(served) }()
+	// Wait for shutdown so the database is closed before TempDir is removed (Windows can't
+	// delete an open file).
+	t.Cleanup(func() { cancel(); <-served })
 	jar, _ := cookiejar.New(nil)
 	e.hc = &http.Client{Jar: jar, Timeout: 30 * time.Second}
 	e.base = "http://" + a.Addr.String()
