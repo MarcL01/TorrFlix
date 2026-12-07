@@ -4,6 +4,7 @@ import (
 	g "github.com/anacrolix/generics"
 	"io"
 	"os"
+	"runtime"
 	"time"
 
 	"github.com/torrflix/torrflix/ent/predicate"
@@ -29,6 +30,19 @@ func removeRetry(p string) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
+}
+
+// renameRetry renames a path, retrying briefly on Windows, where a file that was just closed
+// (or is still open elsewhere) can't be renamed for a moment.
+func renameRetry(from, to string) (err error) {
+	for i := 0; i < 20; i++ {
+		err = os.Rename(from, to)
+		if err == nil || os.IsNotExist(err) || runtime.GOOS != "windows" {
+			return err
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return err
 }
 
 func removeAllRetry(p string) {
