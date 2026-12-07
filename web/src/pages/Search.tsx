@@ -1,6 +1,6 @@
 import { Alert, Button, Chip, Tabs, toast } from '@heroui/react'
 import { ChevronDown, RotateCcw, SearchX, Star } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { Artwork } from '@/components/Artwork'
 import { PosterCard, PosterSkeleton } from '@/components/Cards'
@@ -133,8 +133,9 @@ export default function SearchPage() {
   const { data: indexers } = useIndexers()
   const active = indexers?.filter((i) => i.searchable && !i.excluded).length
 
-  // TV: an on-screen keyboard types the query (no text field, so no TV keyboard),
-  // searching once typing pauses, as Netflix does.
+  // TV: an on-screen keyboard types the query (no text field, so no TV
+  // keyboard). It searches only on its Search key: every search asks all the
+  // indexers, so half-typed words mustn't.
   const tv = isTV()
   const [draft, setDraft] = useState(q)
   const setQuery = (v: string) => {
@@ -143,14 +144,6 @@ export default function SearchPage() {
     else sp.delete('q')
     navigate(`/search?${sp}`, { replace: true })
   }
-  useEffect(() => {
-    if (!tv) return
-    const v = draft.trim()
-    if (v === q || (v.length > 0 && v.length < 2)) return
-    const t = setTimeout(() => setQuery(v), 900)
-    return () => clearTimeout(t)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tv, draft])
 
   const setType = (t: Filter) => {
     const sp = new URLSearchParams(params)
@@ -261,6 +254,7 @@ export default function SearchPage() {
           <span className="h-7 w-0.5 animate-pulse bg-accent" />
         </div>
         <TvKeyboard onChange={setDraft} onSubmit={() => setQuery(draft)} autoFocus />
+        {draft.trim() && draft.trim() !== q && <p className="text-center text-sm text-muted">Press Search to find it</p>}
       </aside>
       {page}
     </div>

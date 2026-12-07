@@ -40,13 +40,19 @@ export function TvKeyboard({
       erase()
       e.preventDefault()
     } else if (k.length === 1 && /[\p{L}\p{N}'\-:.!&]/u.test(k) && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      // (Space and Enter press the focused key, as on any button.)
+      // Typing on a real keyboard: the Search key takes focus, so Enter
+      // searches (Enter and Space otherwise press the focused key, as a
+      // remote's OK does).
       type(k.toLowerCase())
+      ref.current?.querySelector<HTMLButtonElement>('[data-key="search"]')?.focus()
+      e.preventDefault()
+    } else if (k === ' ' && (e.target as HTMLElement).dataset.key === 'search') {
+      type(' ') // typing a space there, not searching
       e.preventDefault()
     }
   }
 
-  const key = (label: ReactNode, onPress: () => void, opts: { id?: string; wide?: boolean; aria?: string; accent?: boolean } = {}) => (
+  const key = (label: ReactNode, onPress: () => void, opts: { id?: string; wide?: boolean; full?: boolean; aria?: string; accent?: boolean } = {}) => (
     <button
       type="button"
       key={opts.id}
@@ -57,6 +63,7 @@ export function TvKeyboard({
         'grid h-11 place-items-center rounded-md text-lg font-semibold uppercase outline-none transition-colors',
         'bg-white/5 text-white/85 hover:bg-white/15 focus-visible:bg-white focus-visible:text-black focus:bg-white focus:text-black',
         opts.wide && 'col-span-2 text-sm normal-case',
+        opts.full && 'col-span-6 text-sm normal-case',
         opts.accent && 'bg-accent/80 text-accent-foreground',
       )}
     >
@@ -76,7 +83,7 @@ export function TvKeyboard({
           <Search className="size-4" /> Search
         </span>,
         onSubmit,
-        { id: 'search', wide: true, aria: 'Search', accent: true },
+        { id: 'search', full: true, aria: 'Search', accent: true },
       )}
     </div>
   )
