@@ -8,6 +8,7 @@ import { ProgressRing } from '@/components/DownloadButton'
 import { isActive, useLogout, useMe, useProfiles, useProwlarr, useSelectProfile, useSyncReleaseStates, useSystem, useTorrents } from '@/data/hooks'
 import { useLiveEvents } from '@/data/live'
 import { cn } from '@/lib/format'
+import { magnetHref, parseMagnet } from '@/lib/magnet'
 
 const NAV = [
   { to: '/', label: 'Home', icon: Home, end: true },
@@ -33,11 +34,15 @@ function NavSearch() {
   const [params] = useSearchParams()
   const onSearchPage = loc.pathname === '/search'
   const [open, setOpen] = useState(onSearchPage)
-  const [value, setValue] = useState(onSearchPage ? (params.get('q') ?? '') : '')
+  const [value, setValue] = useState(onSearchPage ? (params.get('magnet') ?? params.get('q') ?? '') : '')
   const timer = useRef<number | undefined>(undefined)
+  // Without Prowlarr only magnet links work, so don't fire title searches as you type.
+  const canSearch = useProwlarr().data?.connected !== false
   // State resets on entering/leaving /search because the parent keys this component by it.
 
   const go = (q: string, replace = true) => {
+    const m = parseMagnet(q)
+    if (m) return navigate(magnetHref(m), { replace: replace && onSearchPage })
     const type = params.get('type')
     const sp = new URLSearchParams()
     if (q) sp.set('q', q)
@@ -54,14 +59,15 @@ function NavSearch() {
 
   return (
     <SearchField
-      aria-label="Search titles"
+      aria-label={canSearch ? 'Search titles or open a magnet link' : 'Open a magnet link'}
       autoFocus
       value={value}
       onChange={(v) => {
         setValue(v)
         window.clearTimeout(timer.current)
         // Prowlarr fan-out is expensive — debounce generously.
-        timer.current = window.setTimeout(() => v.trim().length > 1 && go(v.trim()), 550)
+        const t = v.trim()
+        if (canSearch ? t.length > 1 : parseMagnet(t)) timer.current = window.setTimeout(() => go(t), canSearch ? 550 : 0)
       }}
       onSubmit={(v) => {
         window.clearTimeout(timer.current)
@@ -73,7 +79,7 @@ function NavSearch() {
     >
       <SearchField.Group className="w-full border border-white/15 bg-black/60 backdrop-blur-md">
         <SearchField.SearchIcon />
-        <SearchField.Input className="min-w-0" placeholder="Titles, people, genres" />
+        <SearchField.Input className="min-w-0" placeholder={canSearch ? 'Titles or a magnet link' : 'Paste a magnet link'} />
         <SearchField.ClearButton />
       </SearchField.Group>
     </SearchField>
@@ -213,7 +219,7 @@ function StatusBanners() {
       {pr && !pr.connected && loc.pathname !== '/settings' && (
         <div role="status" className="flex items-center justify-center gap-2 bg-surface-secondary px-4 py-2 text-center text-sm text-foreground/90">
           <Unplug className="size-4 shrink-0 text-accent" />
-          Search is disabled until Prowlarr is connected.
+          Title search needs Prowlarr. Magnet links work without it.
           {isOwner ? (
             <Link to="/settings" className="font-semibold text-accent underline-offset-4 hover:underline">
               Connect Prowlarr →

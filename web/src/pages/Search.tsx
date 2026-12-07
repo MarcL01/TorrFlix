@@ -6,10 +6,12 @@ import { Artwork } from '@/components/Artwork'
 import { PosterCard, PosterSkeleton } from '@/components/Cards'
 import { titleHref } from '@/lib/media'
 import { ReleaseList } from '@/components/ReleaseList'
-import { EmptyState, ErrorState } from '@/components/States'
-import { useHome, useIndexers, useSearch } from '@/data/hooks'
+import { MagnetPanel } from '@/components/Magnet'
+import { EmptyState, ErrorState, ProwlarrCta } from '@/components/States'
+import { useHome, useIndexers, useProwlarr, useSearch } from '@/data/hooks'
 import type { MetaType, TitleGroup } from '@/data/types'
 import { cn } from '@/lib/format'
+import { parseMagnet } from '@/lib/magnet'
 
 type Filter = 'all' | MetaType
 
@@ -122,7 +124,9 @@ export default function SearchPage() {
   const navigate = useNavigate()
   const q = params.get('q') ?? ''
   const type = (params.get('type') as Filter) || 'all'
-  const search = useSearch(q, type)
+  const magnet = useMemo(() => parseMagnet(params.get('magnet') ?? q), [params, q])
+  const noProwlarr = useProwlarr().data?.connected === false
+  const search = useSearch(magnet || noProwlarr ? '' : q, type)
   const { data: indexers } = useIndexers()
   const active = indexers?.filter((i) => i.searchable && !i.excluded).length
 
@@ -133,6 +137,17 @@ export default function SearchPage() {
     navigate(`/search?${sp}`, { replace: true })
   }
 
+  if (magnet)
+    return (
+      <div className="mx-auto max-w-4xl space-y-6 px-[var(--gutter)] pb-20 pt-28">
+        <div className="space-y-1">
+          <p className="text-sm font-medium text-muted">Open</p>
+          <h1 className="text-3xl font-black tracking-tight sm:text-4xl">Magnet link</h1>
+        </div>
+        <MagnetPanel key={magnet.infoHash} m={magnet} />
+      </div>
+    )
+
   const res = search.data
   return (
     <div className="mx-auto max-w-[110rem] space-y-6 px-[var(--gutter)] pb-20 pt-28">
@@ -142,7 +157,7 @@ export default function SearchPage() {
           <h1 className="text-3xl font-black tracking-tight sm:text-4xl">
             {q ? <span>“{q}”</span> : type === 'movie' ? 'Movies' : type === 'series' ? 'Series' : 'Everything'}
           </h1>
-          {res && q && (
+          {res && q && !noProwlarr && (
             <p className="text-sm text-muted">
               {res.titles.length} title{res.titles.length === 1 ? '' : 's'} · {res.titles.reduce((a, t) => a + t.releases.length, 0) + res.unmatched.length} sources ·{' '}
               {(res.tookMs / 1000).toFixed(1)}s
@@ -177,6 +192,8 @@ export default function SearchPage() {
 
       {!q ? (
         <Browse type={type} />
+      ) : noProwlarr ? (
+        <ProwlarrCta />
       ) : search.isLoading ? (
         <SearchingSkeleton indexers={active} />
       ) : search.error ? (
