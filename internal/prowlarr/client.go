@@ -38,7 +38,8 @@ func New(baseURL, apiKey, userAgent string) (*Client, error) {
 	}
 	return &Client{
 		base: baseURL, apiKey: apiKey, ua: userAgent,
-		hc: &http.Client{Timeout: 35 * time.Second, Transport: netbind.PlainTransport()},
+		// Searches are bounded by their context (one indexer may take over a minute).
+		hc: &http.Client{Timeout: 2 * time.Minute, Transport: netbind.PlainTransport()},
 		nrc: &http.Client{Timeout: 35 * time.Second, Transport: netbind.PlainTransport(),
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}, nil

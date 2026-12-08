@@ -355,8 +355,9 @@ export default function TitlePage() {
             </div>
             <div className="flex items-center gap-2">
               {releases.data?.indexerErrors.length ? (
-                <Chip size="sm" color="warning" variant="soft">
-                  {releases.data.indexerErrors.length} indexer{releases.data.indexerErrors.length > 1 ? 's' : ''} failed
+                // Failed, or still searching (those results are saved for next time); hover for which.
+                <Chip size="sm" color="warning" variant="soft" title={releases.data.indexerErrors.map((e) => `${e.indexer}: ${e.error}`).join(' · ')}>
+                  {releases.data.indexerErrors.length} indexer{releases.data.indexerErrors.length > 1 ? 's' : ''} missing
                 </Chip>
               ) : null}
               {(searched || releases.error) && (

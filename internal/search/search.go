@@ -295,9 +295,14 @@ type SearchRequest struct {
 type asked struct {
 	At     time.Time
 	Cached bool
+	// Errors lists the indexers that gave nothing this time (and why).
+	Errors []dto.IndexerError
 }
 
 func (a asked) apply(res *dto.SearchResult) {
+	if len(a.Errors) > 0 {
+		res.IndexerErrors = a.Errors
+	}
 	if !a.At.IsZero() {
 		at := a.At
 		res.SearchedAt = &at
@@ -328,7 +333,7 @@ func (s *Service) rawSearch(ctx context.Context, query, kind string, explicit []
 	if src == SourceCache {
 		return nil, asked{}, nil
 	}
-	p := prowlarr.SearchParams{Query: query, IndexerIDs: ids, Limit: 100}
+	p := prowlarr.SearchParams{Query: query, Limit: 100}
 	switch kind {
 	case "movie":
 		p.Type, p.Categories = "movie", []int{2000}
@@ -337,19 +342,86 @@ func (s *Service) rawSearch(ctx context.Context, query, kind string, explicit []
 	default:
 		p.Type, p.Categories = "search", []int{2000, 5000}
 	}
-	sctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	res, err := c.Search(sctx, p)
-	if err != nil {
-		s.setStatus(false, "", err)
+	ask := func(ctx context.Context, id int) ([]prowlarr.Result, error) {
+		q := p
+		q.IndexerIDs = []int{id}
+		return c.Search(ctx, q)
+	}
+	f := askEach(ctx, ids, ask, func(all []prowlarr.Result, ok bool) {
+		// The stragglers are in: save the whole answer for the next time.
+		if ok && s.Cache != nil {
+			s.Cache.put(key, all)
+		}
+	})
+	if !f.OK {
+		if len(f.Pending) > 0 {
+			// The page went away first; the search goes on and is saved.
+			return nil, asked{}, ctx.Err()
+		}
+		err := allFailed(ids, f.Failed)
+		if reachable(err) {
+			s.setStatus(true, "", nil)
+		} else {
+			s.setStatus(false, "", err)
+		}
 		return nil, asked{}, err
 	}
 	s.setStatus(true, "", nil)
 	at := time.Now()
 	if s.Cache != nil {
-		at = s.Cache.put(key, res)
+		at = s.Cache.put(key, f.Results)
 	}
-	return s.candidates(res), asked{At: at}, nil
+	names := s.indexerNames()
+	got := asked{At: at}
+	for _, id := range ids {
+		if err, ok := f.Failed[id]; ok {
+			got.Errors = append(got.Errors, dto.IndexerError{Indexer: names[id], Error: indexerProblem(err)})
+		}
+	}
+	for _, id := range f.Pending {
+		got.Errors = append(got.Errors, dto.IndexerError{Indexer: names[id], Error: "still searching; its results will be here next time"})
+	}
+	return s.candidates(f.Results), got, nil
+}
+
+// allFailed is the error of a search no indexer answered: Prowlarr's own
+// (down, wrong key) when that is what they all got, else what happened.
+func allFailed(ids []int, failed map[int]error) error {
+	var first error
+	timeouts := 0
+	for _, id := range ids {
+		err := failed[id]
+		if first == nil {
+			first = err
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			timeouts++
+		}
+	}
+	if timeouts == len(ids) {
+		return fmt.Errorf("no indexer answered within %s", indexerTimeout)
+	}
+	return first
+}
+
+// reachable reports whether err still means Prowlarr itself answered (slow or
+// failing indexers), so the connection is not shown as lost.
+func reachable(err error) bool {
+	var he *prowlarr.HTTPError
+	if errors.As(err, &he) {
+		return he.Status != 401 && he.Status != 403 && he.Status != 404
+	}
+	return strings.HasPrefix(err.Error(), "no indexer answered")
+}
+
+// indexerNames maps Prowlarr indexer ids to their names.
+func (s *Service) indexerNames() map[int]string {
+	names := map[int]string{}
+	rows, _ := s.DB.Indexers.All()
+	for _, r := range rows {
+		names[r.ProwlarrID] = r.Name
+	}
+	return names
 }
 
 func (s *Service) candidates(res []prowlarr.Result) []meta.Candidate {
