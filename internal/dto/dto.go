@@ -131,7 +131,7 @@ type User struct {
 type Profile struct {
 	ID      int    `json:"id"`
 	Name    string `json:"name"`
-	Avatar  string `json:"avatar" enum:"crimson,amber,emerald,sky,violet,rose,teal,slate"`
+	Avatar  string `json:"avatar" enum:"crimson,amber,emerald,sky,violet,rose,teal,slate,fox,cat,panda,owl,frog,penguin,bunny,bear,koala,raccoon,lion,axolotl,octopus,dino,unicorn,robot,alien,ghost,astronaut,monster,popcorn,cactus,mushroom,ninja"`
 	HasPin  bool   `json:"hasPin"`
 	IsOwner bool   `json:"isOwner"`
 }
@@ -139,14 +139,14 @@ type Profile struct {
 // ProfileCreate is the body of create-profile.
 type ProfileCreate struct {
 	Name   string  `json:"name" minLength:"1" maxLength:"24" doc:"Display name (trimmed, unique case-insensitively)."`
-	Avatar string  `json:"avatar" enum:"crimson,amber,emerald,sky,violet,rose,teal,slate"`
+	Avatar string  `json:"avatar" enum:"crimson,amber,emerald,sky,violet,rose,teal,slate,fox,cat,panda,owl,frog,penguin,bunny,bear,koala,raccoon,lion,axolotl,octopus,dino,unicorn,robot,alien,ghost,astronaut,monster,popcorn,cactus,mushroom,ninja"`
 	PIN    *string `json:"pin,omitempty" pattern:"^[0-9]{4}$" doc:"Optional 4-digit PIN."`
 }
 
 // ProfileUpdate is the body of update-profile.
 type ProfileUpdate struct {
 	Name   *string `json:"name,omitempty" minLength:"1" maxLength:"24"`
-	Avatar *string `json:"avatar,omitempty" enum:"crimson,amber,emerald,sky,violet,rose,teal,slate"`
+	Avatar *string `json:"avatar,omitempty" enum:"crimson,amber,emerald,sky,violet,rose,teal,slate,fox,cat,panda,owl,frog,penguin,bunny,bear,koala,raccoon,lion,axolotl,octopus,dino,unicorn,robot,alien,ghost,astronaut,monster,popcorn,cactus,mushroom,ninja"`
 	PIN    *string `json:"pin,omitempty" pattern:"^([0-9]{4})?$" doc:"4 digits sets the PIN; an empty string removes it."`
 }
 

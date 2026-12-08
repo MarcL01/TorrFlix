@@ -15,7 +15,7 @@ respective rights holders; the player shows *Big Buck Bunny* © Blender Foundati
 ## Features
 
 - **Netflix-style browsing**: billboard, rails, continue watching, title pages with episode pickers
-- **Profiles**: a "Who's watching?" picker with optional 4-digit PINs; everyone keeps their own Continue Watching and resume points, downloads are shared
+- **Profiles**: a "Who's watching?" picker with 24 illustrated avatars (or your initial on a colour) and optional 4-digit PINs; everyone keeps their own Continue Watching and resume points, downloads are shared
 - **Prowlarr-only search**: connect once, every indexer is discovered and searched; untick the ones you want skipped
 - **Search suggestions**: titles (with posters) appear as you type, straight from Cinemeta, so indexers are only searched when you press Enter or pick one
 - **Trailers**: the billboard and title pages fade into the trailer, and resting the mouse on a poster opens a preview; switch autoplay off per device in Settings → Account
@@ -210,7 +210,7 @@ Then open <http://localhost:8080>.
 ### Profiles
 
 Setup also creates the **owner profile**. Add more under **Settings -> Profiles** (up to 8), each with an
-optional 4-digit PIN. After signing in, everyone picks their profile from "Who's watching?".
+avatar (one of 24 characters, or your initial on a colour) and an optional 4-digit PIN. After signing in, everyone picks their profile from "Who's watching?".
 
 - **Per profile:** Continue Watching and resume positions.
 - **Shared:** the download library, the streaming cache and all server settings.

@@ -28,8 +28,14 @@ const MaxProfiles = 8
 // MaxNameLen is the longest profile name.
 const MaxNameLen = 24
 
-// Avatars lists the valid avatar keys.
-var Avatars = []string{"crimson", "amber", "emerald", "sky", "violet", "rose", "teal", "slate"}
+// AvatarColors are gradient tiles showing the profile's initial.
+var AvatarColors = []string{"crimson", "amber", "emerald", "sky", "violet", "rose", "teal", "slate"}
+
+// AvatarPictures are illustrated characters (web/src/assets/avatars/<key>.svg).
+var AvatarPictures = []string{"fox", "cat", "panda", "owl", "frog", "penguin", "bunny", "bear", "koala", "raccoon", "lion", "axolotl", "octopus", "dino", "unicorn", "robot", "alien", "ghost", "astronaut", "monster", "popcorn", "cactus", "mushroom", "ninja"}
+
+// Avatars lists the valid avatar keys: the colours, then the pictures.
+var Avatars = append(append([]string{}, AvatarColors...), AvatarPictures...)
 
 // ValidAvatar reports whether a is a known avatar key.
 func ValidAvatar(a string) bool {

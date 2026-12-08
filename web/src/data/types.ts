@@ -24,8 +24,39 @@ export type TorrentStatus =
   | 'error'
   | 'removed'
 
-export const AVATARS = ['crimson', 'amber', 'emerald', 'sky', 'violet', 'rose', 'teal', 'slate'] as const
-export type AvatarKey = (typeof AVATARS)[number]
+/** Gradient tiles showing the profile's initial. */
+export const AVATAR_COLORS = ['crimson', 'amber', 'emerald', 'sky', 'violet', 'rose', 'teal', 'slate'] as const
+/** Illustrated characters, drawn from `assets/avatars/<key>.svg`. */
+export const AVATAR_PICTURES = [
+  'fox',
+  'cat',
+  'panda',
+  'owl',
+  'frog',
+  'penguin',
+  'bunny',
+  'bear',
+  'koala',
+  'raccoon',
+  'lion',
+  'axolotl',
+  'octopus',
+  'dino',
+  'unicorn',
+  'robot',
+  'alien',
+  'ghost',
+  'astronaut',
+  'monster',
+  'popcorn',
+  'cactus',
+  'mushroom',
+  'ninja',
+] as const
+export const AVATARS = [...AVATAR_COLORS, ...AVATAR_PICTURES] as const
+export type AvatarColor = (typeof AVATAR_COLORS)[number]
+export type AvatarPicture = (typeof AVATAR_PICTURES)[number]
+export type AvatarKey = AvatarColor | AvatarPicture
 
 /** A "Who's watching?" profile. Only watch history is per profile; downloads are shared. */
 export interface Profile {

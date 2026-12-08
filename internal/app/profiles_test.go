@@ -75,6 +75,17 @@ func TestProfiles(t *testing.T) {
 	}
 	e.problemType(t, "POST", "/api/profiles", map[string]any{"name": "kids", "avatar": "sky"}, 409, "profile-name-taken")
 	e.problemType(t, "POST", "/api/profiles", map[string]any{"name": "X", "avatar": "nope"}, 422, "")
+	// Picture avatars are accepted like the colours, on create and update.
+	var fox profileJSON
+	e.json(t, "POST", "/api/profiles", map[string]any{"name": "Fox", "avatar": "fox"}, 200, &fox)
+	if fox.Avatar != "fox" {
+		t.Fatalf("picture avatar: %+v", fox)
+	}
+	e.json(t, "PUT", "/api/profiles/"+itoa(fox.ID), map[string]any{"avatar": "ninja"}, 200, &fox)
+	if fox.Avatar != "ninja" {
+		t.Fatalf("picture avatar update: %+v", fox)
+	}
+	e.json(t, "DELETE", "/api/profiles/"+itoa(fox.ID), nil, 204, nil)
 	e.problemType(t, "POST", "/api/profiles", map[string]any{"name": "X", "avatar": "sky", "pin": "12"}, 422, "")
 	var list []profileJSON
 	e.json(t, "GET", "/api/profiles", nil, 200, &list)

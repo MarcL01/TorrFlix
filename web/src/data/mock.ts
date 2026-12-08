@@ -169,9 +169,9 @@ setInterval(() => {
 /* ── Profiles: only watch history is per profile ── */
 const profiles: (Profile & { pin?: string })[] = [
   { id: 1, name: 'Alex', avatar: 'crimson', hasPin: false, isOwner: true },
-  { id: 2, name: 'Sam', avatar: 'sky', hasPin: false, isOwner: false },
+  { id: 2, name: 'Sam', avatar: 'fox', hasPin: false, isOwner: false },
   { id: 3, name: 'Jordan', avatar: 'emerald', hasPin: true, isOwner: false, pin: '1234' },
-  { id: 4, name: 'Kids', avatar: 'amber', hasPin: false, isOwner: false },
+  { id: 4, name: 'Kids', avatar: 'dino', hasPin: false, isOwner: false },
 ]
 const publicProfile = ({ pin: _pin, ...p }: (typeof profiles)[number]): Profile => p
 let activeProfile: number | null = Number(sessionStorage.getItem('mock-profile') ?? 1) || null
