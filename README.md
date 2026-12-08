@@ -7,6 +7,11 @@ connections are refused).
 
 > Only use TorrFlix with content you have the right to download.
 
+![TorrFlix on a laptop (profiles, home, title page with sources, episodes, search, Watch Now, player, downloads, settings), a TV (search with the on-screen keyboard) and phones (home, title, episodes, Watch Now, downloads)](docs/screenshots/torrflix.jpg)
+
+<sub>Screenshot uses the built-in demo data (`VITE_MOCK=1 pnpm -C web dev`). Artwork comes from Cinemeta and belongs to its
+respective rights holders; the player shows *Big Buck Bunny* © Blender Foundation (CC BY 3.0).</sub>
+
 ## Features
 
 - **Netflix-style browsing**: billboard, rails, continue watching, title pages with episode pickers
@@ -21,30 +26,8 @@ connections are refused).
 - **Never seeds**: uploads disabled, inbound peers refused, torrents leave the swarm when complete
 - **VPN kill switch**: optionally bind all torrent traffic to one interface (`wg0`, `tun0`, …); traffic waits while it's down
 - **Cast from your own device**: Chromecast and AirPlay from the browser, or open in VLC / Infuse / IINA (or any player via `.m3u`)
+- **Laptop, TV and phone**: smart TVs, streaming sticks and consoles get TV mode (the arrow keys move focus, search types on an on-screen keyboard; force it with `?tv=1` / `?tv=0`); on phones, add it to your Home Screen to use it like an app
 - **One binary**: no Docker, no CGo; [starts on boot](#start-on-boot) on Linux, macOS and Windows
-
-## Screenshots
-
-### Laptop & desktop
-
-![TorrFlix on a laptop: profile picker, home, title page with sources, episodes, search, Watch Now, player, downloads and settings](docs/screenshots/laptop.jpg)
-
-Hover a poster for a trailer preview; title pages rank every source from your indexers, with one-click Play or Download.
-
-### TV
-
-![TorrFlix on a TV: the same screens driven by a remote, with an on-screen keyboard for search](docs/screenshots/tv.jpg)
-
-Smart TVs, streaming sticks and consoles get TV mode: the arrow keys move focus, search types on an on-screen keyboard, and links that would leave the app stay put. Force it on or off with `?tv=1` / `?tv=0`.
-
-### Phone
-
-![TorrFlix on a phone: every screen with the bottom tab bar](docs/screenshots/phone.jpg)
-
-Add it to your Home Screen to use it like an app; finished files save straight to the device.
-
-<sub>Screenshots use the built-in demo data (`VITE_MOCK=1 pnpm -C web dev`). Artwork comes from Cinemeta and belongs to its
-respective rights holders; the player shows *Big Buck Bunny* © Blender Foundation (CC BY 3.0).</sub>
 
 ## Install
 
