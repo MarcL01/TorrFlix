@@ -12,6 +12,7 @@ import { magnetHref, parseMagnet } from '@/lib/magnet'
 import { Marquee } from '@/components/Marquee'
 import { isTV } from '@/lib/tv'
 import { SuggestionList, suggestionText, useSuggestions } from '@/components/Suggestions'
+import { TrailerPlayerHost } from '@/components/Trailer'
 import type { MetaItem } from '@/data/types'
 
 const NAV = [
@@ -369,6 +370,7 @@ export function AppLayout() {
       <main>
         <Outlet />
       </main>
+      <TrailerPlayerHost />
 
       {/* Mobile tab bar */}
       <nav

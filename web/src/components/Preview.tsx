@@ -1,5 +1,5 @@
-import { ChevronDown, Play, Star, Volume2, VolumeX } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { ChevronDown, Maximize2, Play, Star, Volume2, VolumeX } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useNavigate } from 'react-router'
 import type { MetaItem } from '@/data/types'
@@ -7,8 +7,8 @@ import { titleHref } from '@/lib/media'
 import { Artwork } from './Artwork'
 import { ImdbLink } from './ImdbLink'
 import { Marquee } from './Marquee'
-import { previewOpened, RoundButton, Trailer } from './Trailer'
-import type { TrailerPhase } from './Trailer'
+import { openTrailerPlayer, previewOpened, RoundButton, Trailer } from './Trailer'
+import type { TrailerPhase, TrailerPos } from './Trailer'
 
 // Unmuting one preview keeps the next ones unmuted too, as on Netflix.
 let previewMuted = true
@@ -24,6 +24,7 @@ export function HoverPreview({ item, anchor, onClose }: { item: MetaItem; anchor
   const navigate = useNavigate()
   const [muted, setMuted] = useState(previewMuted)
   const [phase, setPhase] = useState<TrailerPhase>('loading')
+  const pos = useRef<TrailerPos | undefined>(undefined)
 
   useEffect(() => {
     previewOpened(true)
@@ -64,7 +65,7 @@ export function HoverPreview({ item, anchor, onClose }: { item: MetaItem; anchor
     >
       <Link to={href} className="relative block aspect-video" aria-label={`Open ${item.name}`}>
         <Artwork src={item.background ?? item.poster} alt="" eager className="absolute inset-0 size-full" />
-        {item.trailer && <Trailer ids={[item.trailer]} muted={muted} onPhase={setPhase} />}
+        {item.trailer && <Trailer ids={[item.trailer]} muted={muted} onPhase={setPhase} onTime={(p) => (pos.current = p)} />}
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-surface to-transparent" />
       </Link>
       <div className="space-y-2 p-3.5 pt-1">
@@ -79,9 +80,20 @@ export function HoverPreview({ item, anchor, onClose }: { item: MetaItem; anchor
             <Play className="ml-0.5 size-5 fill-current" />
           </button>
           {phase === 'playing' && (
-            <RoundButton label={muted ? 'Unmute' : 'Mute'} onPress={toggleMute}>
-              {muted ? <VolumeX className="size-5" /> : <Volume2 className="size-5" />}
-            </RoundButton>
+            <>
+              <RoundButton label={muted ? 'Unmute' : 'Mute'} onPress={toggleMute}>
+                {muted ? <VolumeX className="size-5" /> : <Volume2 className="size-5" />}
+              </RoundButton>
+              <RoundButton
+                label="Watch the trailer full screen"
+                onPress={() => {
+                  openTrailerPlayer({ ids: [item.trailer!], start: pos.current, title: item.name })
+                  onClose()
+                }}
+              >
+                <Maximize2 className="size-5" />
+              </RoundButton>
+            </>
           )}
           <RoundButton label="More info" onPress={() => navigate(href)} className="ml-auto">
             <ChevronDown className="size-5" />

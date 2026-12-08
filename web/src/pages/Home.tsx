@@ -15,7 +15,7 @@ import type { MetaItem } from '@/data/types'
 
 function Billboard({ item }: { item: MetaItem }) {
   const navigate = useNavigate()
-  const trailer = useHeroTrailer(item.trailer ? [item.trailer] : [])
+  const trailer = useHeroTrailer(item.trailer ? [item.trailer] : [], { title: item.name })
   return (
     <section className="relative h-[78vh] min-h-[520px] w-full overflow-hidden sm:h-[88vh]" aria-label={`Featured: ${item.name}`}>
       <Artwork src={item.background ?? item.poster} alt="" eager className="absolute inset-0 size-full scale-105 animate-[fade-up_1.2s_ease-out_both]" />

@@ -83,7 +83,7 @@ export default function TitlePage() {
   const meta = useMeta(type, id)
   const d = meta.data
   // Every trailer Cinemeta lists, in order: one that won't play falls through to the next.
-  const trailer = useHeroTrailer(d?.trailers.map((t) => t.youtubeId) ?? [], { manual: true })
+  const trailer = useHeroTrailer(d?.trailers.map((t) => t.youtubeId) ?? [], { manual: true, title: d?.name })
   const isSeries = type === 'series'
 
   // What is already in the library and how far this profile got.
