@@ -5,6 +5,7 @@ import { ApiError } from './client'
 import type {
   HomeCatalog,
   Indexer,
+  KeptDownload,
   MetaDetail,
   MetaItem,
   MetaType,
@@ -111,6 +112,7 @@ function releasesFor(item: MetaItem, season?: number, episode?: number): Release
 }
 
 let nextId = 4
+const kept: KeptDownload[] = []
 const torrents: Torrent[] = [
   mkTorrent(1, 'tt0816692', 'Interstellar.2014.2160p.BluRay.REMUX.HEVC.TrueHD.7.1-FLUX', 'download', 'completed', 1),
   mkTorrent(2, 'tt11280740', 'Severance.S02.1080p.WEB-DL.DDP5.1.H.264-NTb', 'download', 'downloading', 0.42),
@@ -335,6 +337,14 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       }
     }
     if (p === '/api/torrents' && method === 'GET') return torrents
+    if (p === '/api/kept' && method === 'GET') return kept
+    m = p.match(/^\/api\/kept\/(\d+)$/)
+    if (m && method === 'DELETE') {
+      const i = kept.findIndex((k) => k.id === +m![1])
+      if (i < 0) throw new ApiError({ status: 404, title: 'Not found' })
+      kept.splice(i, 1)
+      return undefined
+    }
     if (p === '/api/torrents' && method === 'POST') {
       const existing = torrents.find((t) => t.infoHash === b.guid)
       if (existing) {
@@ -353,6 +363,9 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       if (!t) throw new ApiError({ status: 404, title: 'Torrent not found' })
       if (method === 'DELETE') {
         torrents.splice(torrents.indexOf(t), 1)
+        if (t.mode === 'download' && url.searchParams.get('deleteFiles') === 'false' && t.bytesCompleted > 0)
+          kept.unshift({ id: t.id, name: t.name, infoHash: t.infoHash, folder: '/downloads', files: t.files.length,
+            size: t.bytesCompleted, imdbId: t.imdbId, poster: t.poster, keptAt: new Date().toISOString() })
         return undefined
       }
       if (m[2] === 'pause') t.status = 'paused'

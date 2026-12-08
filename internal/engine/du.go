@@ -40,3 +40,10 @@ func (c *usageCache) get(root string, maxAge time.Duration) int64 {
 	}
 	return c.n
 }
+
+// reset makes the next get measure again (after deleting from the folder).
+func (c *usageCache) reset() {
+	c.mu.Lock()
+	c.at = time.Time{}
+	c.mu.Unlock()
+}

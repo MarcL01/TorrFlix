@@ -105,6 +105,7 @@ func (e *Engine) Add(ctx context.Context, r AddRequest) (*store.Torrent, error) 
 	if err := e.db.Torrents.Put(row); err != nil {
 		return nil, err
 	}
+	e.unkeep(ih, dir)
 	if v, err := e.View(ctx, row.ID); err == nil {
 		e.publish("torrent.added", v)
 	}
@@ -481,15 +482,21 @@ func (e *Engine) allSelectedDone(ctx context.Context, id int) bool {
 	return any
 }
 
-// Delete removes the torrent (and, optionally, its files and watch progress).
+// Delete removes the torrent and its watch progress, and its files if asked;
+// files kept are recorded (see Kept) so they can still be found and deleted.
+// Data in the streaming cache always goes: kept there, nothing would ever
+// evict it, and it would count against the cache size forever.
 func (e *Engine) Delete(ctx context.Context, id int, deleteFiles bool) error {
 	row, err := e.db.Torrents.Get(id)
 	if err != nil {
 		return ErrNotFound
 	}
 	e.dropHandle(id)
-	if deleteFiles {
+	if deleteFiles || e.inCache(row) {
 		e.removeData(row)
+		e.cacheUse.reset()
+	} else {
+		e.keep(row)
 	}
 	e.clearCompletion(row.InfoHash)
 	e.dropConverted(row.InfoHash)

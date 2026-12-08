@@ -7,6 +7,7 @@ import {
   FileText,
   FileVideo,
   FolderOpen,
+  HardDrive,
   HardDriveDownload,
   MonitorDown,
   Pause,
@@ -24,8 +25,10 @@ import { EmptyState, ErrorState } from '@/components/States'
 import {
   isActive,
   useAddTorrent,
+  useDeleteKept,
   useDeleteTorrent,
   useIsOwner,
+  useKept,
   usePauseTorrent,
   usePromoteTorrent,
   useResumeTorrent,
@@ -33,7 +36,7 @@ import {
   useSystem,
   useTorrents,
 } from '@/data/hooks'
-import type { Torrent, TorrentFile, TorrentStatus } from '@/data/types'
+import type { KeptDownload, Torrent, TorrentFile, TorrentStatus } from '@/data/types'
 import { ago, bytes, cn, eta, pct, speed } from '@/lib/format'
 
 const STATUS: Record<TorrentStatus, { label: string; color: 'default' | 'accent' | 'success' | 'warning' | 'danger' }> = {
@@ -202,7 +205,8 @@ function FilesDialog({ t, isOpen, onOpenChange }: { t: Torrent; isOpen: boolean;
 
 function DeleteModal({ t, isOpen, onOpenChange }: { t: Torrent; isOpen: boolean; onOpenChange: (o: boolean) => void }) {
   const del = useDeleteTorrent()
-  const [withFiles, setWithFiles] = useState(t.mode === 'play')
+  const [withFiles, setWithFiles] = useState(true)
+  const cached = t.mode === 'play'
   return (
     <Modal.Backdrop isOpen={isOpen} onOpenChange={onOpenChange}>
       <Modal.Container>
@@ -211,18 +215,29 @@ function DeleteModal({ t, isOpen, onOpenChange }: { t: Torrent; isOpen: boolean;
             <Modal.Icon className="bg-danger-soft text-danger-soft-foreground">
               <Trash2 className="size-5" />
             </Modal.Icon>
-            <Modal.Heading>Remove download?</Modal.Heading>
+            <Modal.Heading>Remove {cached ? 'from the streaming cache' : 'download'}?</Modal.Heading>
           </Modal.Header>
           <Modal.Body className="space-y-4">
             <p className="break-all text-sm text-muted">{t.name}</p>
-            <Checkbox isSelected={withFiles} onChange={setWithFiles}>
-              <Checkbox.Content>
-                <Checkbox.Control className="border border-white/30">
-                  <Checkbox.Indicator />
-                </Checkbox.Control>
-                <Label>Also delete {bytes(t.bytesCompleted)} of files from disk</Label>
-              </Checkbox.Content>
-            </Checkbox>
+            {cached ? (
+              <p className="text-sm text-muted">Its {bytes(t.bytesCompleted)} of cached data is deleted too.</p>
+            ) : (
+              <>
+                <Checkbox isSelected={withFiles} onChange={setWithFiles}>
+                  <Checkbox.Content>
+                    <Checkbox.Control className="border border-white/30">
+                      <Checkbox.Indicator />
+                    </Checkbox.Control>
+                    <Label>Also delete {bytes(t.bytesCompleted)} of files from disk</Label>
+                  </Checkbox.Content>
+                </Checkbox>
+                {!withFiles && (
+                  <p className="text-xs text-muted">
+                    The files stay on disk and are listed under <b className="text-foreground/85">Kept on disk</b>, where you can delete them later.
+                  </p>
+                )}
+              </>
+            )}
           </Modal.Body>
           <Modal.Footer>
             <Button variant="secondary" slot="close">
@@ -231,7 +246,7 @@ function DeleteModal({ t, isOpen, onOpenChange }: { t: Torrent; isOpen: boolean;
             <Button
               variant="danger"
               isDisabled={del.isPending}
-              onPress={() => del.mutate({ id: t.id, deleteFiles: withFiles }, { onSuccess: () => onOpenChange(false) })}
+              onPress={() => del.mutate({ id: t.id, deleteFiles: cached || withFiles }, { onSuccess: () => onOpenChange(false) })}
             >
               Remove
             </Button>
@@ -239,6 +254,86 @@ function DeleteModal({ t, isOpen, onOpenChange }: { t: Torrent; isOpen: boolean;
         </Modal.Dialog>
       </Modal.Container>
     </Modal.Backdrop>
+  )
+}
+
+function KeptRow({ k }: { k: KeptDownload }) {
+  const del = useDeleteKept()
+  const canRemove = useIsOwner()
+  const [open, setOpen] = useState(false)
+  const go = (deleteFiles: boolean) =>
+    del.mutate(
+      { id: k.id, deleteFiles },
+      {
+        onSuccess: () => {
+          setOpen(false)
+          if (deleteFiles) toast('Files deleted', { description: `${bytes(k.size)} freed`, variant: 'success' })
+        },
+        onError: (e) => toast('Couldn’t delete the files', { description: e.message, variant: 'danger' }),
+      },
+    )
+  return (
+    <li className="grid grid-cols-[4rem_1fr] gap-4 rounded-2xl bg-surface p-3 ring-1 ring-white/5 sm:grid-cols-[5.5rem_1fr_auto] sm:items-center sm:p-4">
+      <Artwork src={k.poster} alt={k.name} className="row-span-2 aspect-[2/3] w-full rounded-lg sm:row-span-1" />
+      <div className="min-w-0 space-y-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Chip size="sm" variant="soft" className="font-semibold">
+            <HardDrive className="size-3" /> Kept on disk
+          </Chip>
+          <span className="text-xs text-muted">Removed {ago(k.keptAt)}</span>
+        </div>
+        <Marquee className="font-mono text-[13px] leading-snug text-foreground/90">{k.name}</Marquee>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs tabular-nums text-muted">
+          <span className="font-semibold text-foreground/85">{bytes(k.size)}</span>
+          <span>
+            {k.files} file{k.files === 1 ? '' : 's'}
+          </span>
+          <code className="truncate rounded bg-white/5 px-1.5 py-0.5">{k.folder}</code>
+        </div>
+      </div>
+      {canRemove && (
+        <div className="col-start-2 flex items-center gap-1.5 sm:col-start-3 sm:justify-end">
+          <Button size="sm" variant="danger-soft" onPress={() => setOpen(true)}>
+            <Trash2 className="size-4" /> Delete files
+          </Button>
+        </div>
+      )}
+      {canRemove && (
+        <Modal.Backdrop isOpen={open} onOpenChange={setOpen}>
+          <Modal.Container>
+            <Modal.Dialog className="sm:max-w-md">
+              <Modal.Header>
+                <Modal.Icon className="bg-danger-soft text-danger-soft-foreground">
+                  <Trash2 className="size-5" />
+                </Modal.Icon>
+                <Modal.Heading>Delete kept files?</Modal.Heading>
+              </Modal.Header>
+              <Modal.Body className="space-y-3">
+                <p className="break-all text-sm text-muted">{k.name}</p>
+                <p className="text-sm text-muted">
+                  Deletes its {k.files} file{k.files === 1 ? '' : 's'} ({bytes(k.size)}) from <code className="break-all text-xs">{k.folder}</code>. Nothing else in
+                  that folder is touched.
+                </p>
+              </Modal.Body>
+              <Modal.Footer className="flex-wrap">
+                <Button variant="secondary" slot="close">
+                  Cancel
+                </Button>
+                <Tooltip delay={300}>
+                  <Button variant="secondary" isDisabled={del.isPending} onPress={() => go(false)}>
+                    Keep, stop listing
+                  </Button>
+                  <Tooltip.Content>Leave the files where they are and remove them from this list</Tooltip.Content>
+                </Tooltip>
+                <Button variant="danger" isDisabled={del.isPending} onPress={() => go(true)}>
+                  Delete {bytes(k.size)}
+                </Button>
+              </Modal.Footer>
+            </Modal.Dialog>
+          </Modal.Container>
+        </Modal.Backdrop>
+      )}
+    </li>
   )
 }
 
@@ -345,11 +440,12 @@ function TorrentRow({ t, highlight }: { t: Torrent; highlight: boolean }) {
   )
 }
 
-type Tab = 'active' | 'completed' | 'cache'
+type Tab = 'active' | 'completed' | 'cache' | 'kept'
 
 export default function DownloadsPage() {
   const { data, isLoading, error, refetch } = useTorrents()
   const { data: sys } = useSystem()
+  const { data: kept } = useKept()
   const loc = useLocation()
   const navigate = useNavigate()
   const add = useAddTorrent()
@@ -372,7 +468,15 @@ export default function DownloadsPage() {
   }, [highlight, tab, data])
 
   const totalRate = (data ?? []).reduce((a, t) => a + (isActive(t.status) ? t.downRate : 0), 0)
-  const list = groups[tab]
+  const list = tab === 'kept' ? [] : groups[tab]
+  const tabs = (
+    [
+      ['active', 'In progress', 'Active', groups.active.length],
+      ['completed', 'Completed', 'Done', groups.completed.length],
+      ['cache', 'Streaming cache', 'Cache', groups.cache.length],
+      ['kept', 'Kept on disk', 'Kept', kept?.length ?? 0],
+    ] as const
+  ).filter(([k, , , n]) => k !== 'kept' || n > 0 || tab === 'kept')
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-[var(--gutter)] pb-20 pt-[calc(7rem+env(safe-area-inset-top))]">
@@ -431,17 +535,11 @@ export default function DownloadsPage() {
       <Tabs selectedKey={tab} onSelectionChange={(k) => setTab(k as Tab)}>
         <Tabs.ListContainer>
           <Tabs.List aria-label="Download groups">
-            {(
-              [
-                ['active', 'In progress', 'Active'],
-                ['completed', 'Completed', 'Done'],
-                ['cache', 'Streaming cache', 'Cache'],
-              ] as const
-            ).map(([k, label, short]) => (
+            {tabs.map(([k, label, short, n]) => (
               <Tabs.Tab key={k} id={k}>
                 <span className="hidden sm:inline">{label}</span>
                 <span className="sm:hidden">{short}</span>
-                <span className="ml-1.5 rounded-full bg-white/10 px-1.5 text-[11px] tabular-nums">{groups[k].length}</span>
+                <span className="ml-1.5 rounded-full bg-white/10 px-1.5 text-[11px] tabular-nums">{n}</span>
                 <Tabs.Indicator />
               </Tabs.Tab>
             ))}
@@ -449,7 +547,22 @@ export default function DownloadsPage() {
         </Tabs.ListContainer>
       </Tabs>
 
-      {isLoading ? (
+      {tab === 'kept' ? (
+        kept?.length ? (
+          <div className="space-y-3">
+            <p className="text-sm text-muted">Removed downloads whose files you kept. They still take space; delete them here when you no longer need them.</p>
+            <ul className="space-y-3">
+              {kept.map((k) => (
+                <KeptRow key={k.id} k={k} />
+              ))}
+            </ul>
+          </div>
+        ) : (
+          <EmptyState icon={HardDrive} title="Nothing kept on disk">
+            Downloads you remove without deleting their files show up here.
+          </EmptyState>
+        )
+      ) : isLoading ? (
         <div className="space-y-3">
           {[0, 1, 2].map((i) => (
             <div key={i} className="h-36 rounded-2xl skeleton-shine" />

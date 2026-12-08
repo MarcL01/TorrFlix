@@ -5,6 +5,7 @@ import { api, ApiError } from './client'
 import type {
   AddTorrentInput,
   HomeCatalog,
+  KeptDownload,
   Indexer,
   MetaDetail,
   MetaItem,
@@ -43,6 +44,7 @@ export const qk = {
     ['releases', type, id, season ?? null, episode ?? null] as const,
   torrents: ['torrents'] as const,
   torrent: (id: number) => ['torrent', id] as const,
+  kept: ['kept'] as const,
   prowlarr: ['settings', 'prowlarr'] as const,
   metadata: ['settings', 'metadata'] as const,
   indexers: ['indexers'] as const,
@@ -393,7 +395,22 @@ export function useDeleteTorrent() {
       qc.setQueryData<Torrent[]>(qk.torrents, (l) => l?.filter((x) => x.id !== id))
       patchReleaseState(qc, { torrentId: id }, { state: 'none', torrentId: undefined, progress: undefined })
       qc.invalidateQueries({ queryKey: qk.home })
+      qc.invalidateQueries({ queryKey: qk.kept })
+      qc.invalidateQueries({ queryKey: qk.system })
     },
+  })
+}
+
+/** Removed downloads whose files were kept on disk. */
+export const useKept = () => useQuery({ queryKey: qk.kept, queryFn: () => api<KeptDownload[]>('GET', '/api/kept') })
+
+/** Deletes kept files from disk, or (deleteFiles false) only stops listing them. */
+export function useDeleteKept() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, deleteFiles }: { id: number; deleteFiles: boolean }) =>
+      api<void>('DELETE', `/api/kept/${id}?deleteFiles=${deleteFiles}`),
+    onSuccess: (_v, { id }) => qc.setQueryData<KeptDownload[]>(qk.kept, (l) => l?.filter((x) => x.id !== id)),
   })
 }
 

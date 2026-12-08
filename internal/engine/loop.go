@@ -30,6 +30,9 @@ func (e *Engine) loop() {
 				e.dropIdlePlays(e.ctx)
 				e.evict(e.ctx)
 			}
+			if n == 60 || n%3600 == 0 {
+				e.sweepCache()
+			}
 		}
 	}
 }

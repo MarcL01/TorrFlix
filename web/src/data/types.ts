@@ -252,6 +252,19 @@ export interface TorrentFile {
   isSubtitle: boolean
 }
 
+/** A download removed from TorrFlix whose files were kept on disk. */
+export interface KeptDownload {
+  id: number
+  name: string
+  infoHash: string
+  folder: string
+  files: number
+  size: number
+  imdbId?: string
+  poster?: string
+  keptAt: string
+}
+
 export interface Torrent {
   id: number
   infoHash: string

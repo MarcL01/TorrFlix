@@ -471,6 +471,19 @@ type TorrentProgressEvent struct {
 	Status         string  `json:"status"`
 }
 
+// KeptDownload is a download removed from TorrFlix whose files were kept on disk.
+type KeptDownload struct {
+	ID       int       `json:"id"`
+	Name     string    `json:"name"`
+	InfoHash string    `json:"infoHash"`
+	Folder   string    `json:"folder" doc:"Folder the files are in"`
+	Files    int       `json:"files" doc:"How many of its files are still there"`
+	Size     int64     `json:"size" doc:"Bytes they take now"`
+	ImdbID   *string   `json:"imdbId,omitempty"`
+	Poster   *string   `json:"poster,omitempty"`
+	KeptAt   time.Time `json:"keptAt"`
+}
+
 type TorrentRemovedEvent struct {
 	ID int `json:"id"`
 }

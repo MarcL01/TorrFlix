@@ -149,3 +149,17 @@ type MetaEntry struct {
 	Payload   []byte    `json:"payload"`
 	ExpiresAt time.Time `json:"expiresAt"`
 }
+
+// KeptFiles is a download removed from TorrFlix whose files were kept on
+// disk: exactly which files, so they can still be found and deleted later
+// (and nothing else in the downloads folder ever is).
+type KeptFiles struct {
+	ID       int       `json:"id"`
+	InfoHash string    `json:"infoHash"`
+	Name     string    `json:"name"`
+	SaveDir  string    `json:"saveDir"`
+	Files    []string  `json:"files"` // paths relative to SaveDir, slash-separated
+	ImdbID   *string   `json:"imdbId,omitempty"`
+	Poster   *string   `json:"poster,omitempty"`
+	KeptAt   time.Time `json:"keptAt"`
+}

@@ -473,6 +473,55 @@
         ],
         "type": "object"
       },
+      "KeptDownload": {
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "description": "How many of its files are still there",
+            "format": "int64",
+            "type": "integer"
+          },
+          "folder": {
+            "description": "Folder the files are in",
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "imdbId": {
+            "type": "string"
+          },
+          "infoHash": {
+            "type": "string"
+          },
+          "keptAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "poster": {
+            "type": "string"
+          },
+          "size": {
+            "description": "Bytes they take now",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "infoHash",
+          "folder",
+          "files",
+          "size",
+          "keptAt"
+        ],
+        "type": "object"
+      },
       "LibraryEntry": {
         "additionalProperties": false,
         "properties": {
@@ -2639,6 +2688,87 @@
         "summary": "Sync indexers from Prowlarr",
         "tags": [
           "indexers"
+        ]
+      }
+    },
+    "/api/kept": {
+      "get": {
+        "operationId": "list-kept",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/KeptDownload"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Removed downloads whose files were kept on disk",
+        "tags": [
+          "torrents"
+        ]
+      }
+    },
+    "/api/kept/{id}": {
+      "delete": {
+        "operationId": "delete-kept",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "false: only stop listing them, the files stay",
+            "explode": false,
+            "in": "query",
+            "name": "deleteFiles",
+            "schema": {
+              "default": true,
+              "description": "false: only stop listing them, the files stay",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete kept files from disk, or stop listing them",
+        "tags": [
+          "torrents"
         ]
       }
     },

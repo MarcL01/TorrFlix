@@ -27,9 +27,11 @@ import type {
 
 import type {
   AddTorrentInput,
+  DeleteKeptParams,
   DeleteTorrentParams,
   ErrorModel,
   FileSelection,
+  KeptDownload,
   ListTorrentsParams,
   Torrent
 } from '../model';
@@ -83,7 +85,225 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   return result;
 };
 
-export type listTorrentsResponse200 = {
+export type listKeptResponse200 = {
+  data: KeptDownload[]
+  status: 200
+}
+
+export type listKeptResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listKeptResponseSuccess = (listKeptResponse200) & {
+  headers: Headers;
+};
+export type listKeptResponseError = (listKeptResponseDefault) & {
+  headers: Headers;
+};
+
+export type listKeptResponse = (listKeptResponseSuccess | listKeptResponseError)
+
+export const getListKeptUrl = () => {
+
+
+
+
+  return `/api/kept`
+}
+
+/**
+ * @summary Removed downloads whose files were kept on disk
+ */
+export const listKept = async ( options?: Parameters<typeof apiFetch>[1]): Promise<listKeptResponse> => {
+
+  return apiFetch<listKeptResponse>(getListKeptUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListKeptQueryKey = () => {
+    return [
+    `/api/kept`
+    ] as const;
+    }
+
+
+export const getListKeptQueryOptions = <TData = Awaited<ReturnType<typeof listKept>>, TError = ErrorModel>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listKept>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListKeptQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listKept>>> = ({ signal }) => listKept({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listKept>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListKeptQueryResult = NonNullable<Awaited<ReturnType<typeof listKept>>>
+export type ListKeptQueryError = ErrorModel
+
+
+/** @summary Removed downloads whose files were kept on disk */
+export function useListKept<TData = Awaited<ReturnType<typeof listKept>>, TError = ErrorModel>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listKept>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listKept>>,
+          TError,
+          Awaited<ReturnType<typeof listKept>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Removed downloads whose files were kept on disk */
+export function useListKept<TData = Awaited<ReturnType<typeof listKept>>, TError = ErrorModel>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listKept>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listKept>>,
+          TError,
+          Awaited<ReturnType<typeof listKept>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Removed downloads whose files were kept on disk */
+export function useListKept<TData = Awaited<ReturnType<typeof listKept>>, TError = ErrorModel>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listKept>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Removed downloads whose files were kept on disk */
+export function useListKept<TData = Awaited<ReturnType<typeof listKept>>, TError = ErrorModel>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listKept>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListKeptQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type deleteKeptResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteKeptResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type deleteKeptResponseSuccess = (deleteKeptResponse204) & {
+  headers: Headers;
+};
+export type deleteKeptResponseError = (deleteKeptResponseDefault) & {
+  headers: Headers;
+};
+
+export type deleteKeptResponse = (deleteKeptResponseSuccess | deleteKeptResponseError)
+
+export const getDeleteKeptUrl = (id: number,
+    params?: DeleteKeptParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/kept/${id}?${stringifiedParams}` : `/api/kept/${id}`
+}
+
+/**
+ * @summary Delete kept files from disk, or stop listing them
+ */
+export const deleteKept = async (id: number,
+    params?: DeleteKeptParams, options?: Parameters<typeof apiFetch>[1]): Promise<deleteKeptResponse> => {
+
+  return apiFetch<deleteKeptResponse>(getDeleteKeptUrl(id,params),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteKeptMutationKey = () => ['deleteKept'] as const;
+
+export const getDeleteKeptMutationOptions = <TError = ErrorModel,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteKept>>, TError,DeleteKeptMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteKept>>, TError,DeleteKeptMutationVariables, TContext> => {
+
+const mutationKey = getDeleteKeptMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteKept>>, DeleteKeptMutationVariables> = (props) => {
+          const {id,params} = props ?? {};
+
+          return  deleteKept(id,params,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteKeptMutationResult = NonNullable<Awaited<ReturnType<typeof deleteKept>>>
+
+    export type DeleteKeptMutationError = ErrorModel
+    export type DeleteKeptMutationVariables = {id: number;params?: DeleteKeptParams}
+
+    /** @summary Delete kept files from disk, or stop listing them */
+export const useDeleteKept = <TError = ErrorModel,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteKept>>, TError,DeleteKeptMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteKept>>,
+        TError,
+        DeleteKeptMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteKeptMutationOptions(options), queryClient);
+    }
+    export type listTorrentsResponse200 = {
   data: Torrent[]
   status: 200
 }

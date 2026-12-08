@@ -33,7 +33,7 @@ connections are refused).
 | ![Search results grouped by title](docs/screenshots/search.jpg) | ![Video player with cast and external player controls](docs/screenshots/player.jpg) |
 | **Search:** releases grouped under the title they belong to | **Player:** subtitles, speed, PiP, AirPlay, Chromecast, "Open in…" |
 | ![Downloads with live progress](docs/screenshots/downloads.jpg) | ![Indexer selection](docs/screenshots/indexers.jpg) |
-| **Downloads:** live progress, add a magnet link, pause/resume, save files to your device | **Search settings:** the Prowlarr API key is never shown again once saved; indexers are auto-discovered, all on by default |
+| **Downloads:** live progress, add a magnet link, pause/resume, save files to your device; files you keep when removing a download stay listed under *Kept on disk* until you delete them | **Search settings:** the Prowlarr API key is never shown again once saved; indexers are auto-discovered, all on by default |
 | ![Who's watching? profile picker](docs/screenshots/profiles.jpg) | ![Managing profiles in Settings](docs/screenshots/manage-profiles.jpg) |
 | **Profiles:** pick who's watching; locked profiles ask for their PIN | **Manage profiles:** names, colours and PINs; the owner adds and removes them |
 
@@ -253,7 +253,7 @@ environment variable `TORRFLIX_<SECTION>_<KEY>` (e.g. `TORRFLIX_TORRENT_INTERFAC
 | `torrent.interface` | empty | Bind **all** torrent traffic to this interface (VPN kill switch) |
 | `torrent.downloads_dir` | `~/Downloads/TorrFlix` | Where downloads live |
 | `torrent.cache_dir` | `<data_dir>/plays` | Streaming cache: what you watch without downloading, plus video converted for the browser (`.converted`): once a title starts, the whole file is converted into it as fast as the torrent delivers, so seeking and rewatching are served from disk |
-| `torrent.plays_cache_max` | `20GiB` | Size cap for the streaming cache (oldest evicted first); converted video gets a quarter of it on top (at least 1 GiB), least recently watched dropped first |
+| `torrent.plays_cache_max` | `20GiB` | Size cap for the streaming cache (oldest evicted first); converted video gets a quarter of it on top (at least 1 GiB), least recently watched dropped first. Removing something from the cache always deletes its data, and leftovers no torrent owns are swept away |
 | `torrent.max_connections` | `200` | Peer connections per torrent |
 | `torrent.download_rate_limit` | empty | e.g. `10MiB` (per second); empty = unlimited |
 | `torrent.dht`, `torrent.pex` | `true` | Peer discovery |

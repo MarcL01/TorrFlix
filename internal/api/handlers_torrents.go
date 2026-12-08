@@ -123,6 +123,26 @@ func (s *Server) deleteTorrent(ctx context.Context, in *deleteIn) (*Empty, error
 	return &Empty{}, mapErr(s.Eng.Delete(ctx, in.ID, in.DeleteFiles))
 }
 
+func (s *Server) listKept(ctx context.Context, _ *struct{}) (*out[[]KeptDownload], error) {
+	l, err := s.Eng.Kept()
+	if err != nil {
+		return nil, err
+	}
+	return &out[[]KeptDownload]{l}, nil
+}
+
+type deleteKeptIn struct {
+	ID          int  `path:"id" minimum:"1"`
+	DeleteFiles bool `query:"deleteFiles" default:"true" doc:"false: only stop listing them, the files stay"`
+}
+
+func (s *Server) deleteKept(ctx context.Context, in *deleteKeptIn) (*Empty, error) {
+	if err := requireOwner(ctx); err != nil {
+		return nil, err
+	}
+	return &Empty{}, mapErr(s.Eng.DeleteKept(in.ID, in.DeleteFiles))
+}
+
 func (s *Server) playFile(ctx context.Context, in *FilePath) (*out[Playback], error) {
 	user := auth.UserFrom(ctx)
 	if user == nil {
