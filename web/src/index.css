@@ -182,6 +182,19 @@ media-controller {
   .marquee-track { animation: none; }
 }
 
+/* Controls this device can't use stay out of the bar: AirPlay only in Apple
+   browsers with a receiver around, Cast only in Chrome with a Chromecast on
+   the network, and so on. media-chrome marks them, but only its themes hide
+   them. Unlayered, so it wins over the Tailwind display utilities. */
+media-captions-button:not([mediasubtitleslist]),
+media-volume-range[mediavolumeunavailable],
+media-airplay-button[mediaairplayunavailable],
+media-cast-button[mediacastunavailable],
+media-pip-button[mediapipunavailable],
+media-fullscreen-button[mediafullscreenunavailable] {
+  display: none;
+}
+
 /* Every buffered stretch of the seek bar, not only the one under the playhead
    (the player sets --tf-buffered; see Watch.tsx). */
 media-time-range::part(buffered) {
