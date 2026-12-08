@@ -326,6 +326,7 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       const t = url.searchParams.get('type') ?? 'all'
       return { items: items.filter((i) => i.name.toLowerCase().includes(q) && (t === 'all' || i.type === t)).slice(0, 8) }
     }
+    if (/^\/api\/meta\/(movie|series)\/[^/]+\/library$/.test(p)) return { entries: [] }
     let m = p.match(/^\/api\/meta\/(movie|series)\/([^/]+)(\/releases)?$/)
     if (m) {
       const type = m[1] as MetaType
@@ -334,7 +335,7 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       const season = url.searchParams.get('season')
       const episode = url.searchParams.get('episode')
       return {
-        query: it.name, tookMs: 812, unmatched: [], indexerErrors: [],
+        query: it.name, tookMs: 812, unmatched: [], indexerErrors: [], searchedAt: new Date().toISOString(), cached: false,
         titles: [{ key: it.imdbId, ...it, releases: releasesFor(it, season ? +season : undefined, episode ? +episode : undefined) }],
       }
     }

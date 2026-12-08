@@ -85,7 +85,7 @@ function ProwlarrPanel() {
       }
     >
       <Form
-        className="grid gap-4 md:grid-cols-2"
+        className="grid grid-cols-1 gap-4 md:grid-cols-2"
         onSubmit={(e) => {
           e.preventDefault()
           save.mutate(body, {
@@ -263,7 +263,7 @@ function MetadataPanel() {
       }
     >
       <Form
-        className="grid gap-4 md:grid-cols-2"
+        className="grid grid-cols-1 gap-4 md:grid-cols-2"
         onSubmit={(e) => {
           e.preventDefault()
           save.mutate(

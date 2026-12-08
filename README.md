@@ -7,8 +7,6 @@ connections are refused).
 
 > Only use TorrFlix with content you have the right to download.
 
-![TorrFlix home screen](docs/screenshots/home.jpg)
-
 ## Features
 
 - **Netflix-style browsing**: billboard, rails, continue watching, title pages with episode pickers
@@ -17,7 +15,8 @@ connections are refused).
 - **Search suggestions**: titles (with posters) appear as you type, straight from Cinemeta, so indexers are only searched when you press Enter or pick one
 - **Trailers**: the billboard and title pages fade into the trailer, and resting the mouse on a poster opens a preview; switch autoplay off per device in Settings → Account
 - **Magnet links**: paste a magnet link or info hash into the search box to play or download it, or add it on the Downloads page; works even without Prowlarr
-- **Stream or download**: play while downloading, or keep it; the Download button shows live progress and can't be clicked twice
+- **Stream or download**: play while downloading, or keep it; the Download button shows live progress and can't be clicked twice; remove a download but keep its files and they stay listed under *Kept on disk* until you delete them
+- **Watch Now**: everything downloaded (or still downloading but already playable) in one place, with the most recent on Home
 - **Save to your device**: grab any finished file, or a whole torrent as one `.zip`; subtitles and other text are compressed at the highest level, video is sent as is (it's already compressed)
 - **Never seeds**: uploads disabled, inbound peers refused, torrents leave the swarm when complete
 - **VPN kill switch**: optionally bind all torrent traffic to one interface (`wg0`, `tun0`, …); traffic waits while it's down
@@ -26,18 +25,23 @@ connections are refused).
 
 ## Screenshots
 
-| | |
-| --- | --- |
-| ![Title page with sources from Prowlarr](docs/screenshots/title.jpg) | ![Episode picker with per-episode sources](docs/screenshots/episodes.jpg) |
-| **Title page:** every source from your indexers, ranked, with one-click Play or Download | **Series:** pick an episode or grab a full-season pack |
-| ![Search results grouped by title](docs/screenshots/search.jpg) | ![Video player with cast and external player controls](docs/screenshots/player.jpg) |
-| **Search:** releases grouped under the title they belong to | **Player:** subtitles, speed, PiP, AirPlay, Chromecast, "Open in…" |
-| ![Downloads with live progress](docs/screenshots/downloads.jpg) | ![Indexer selection](docs/screenshots/indexers.jpg) |
-| **Downloads:** live progress, add a magnet link, pause/resume, save files to your device; files you keep when removing a download stay listed under *Kept on disk* until you delete them | **Search settings:** the Prowlarr API key is never shown again once saved; indexers are auto-discovered, all on by default |
-| ![Who's watching? profile picker](docs/screenshots/profiles.jpg) | ![Managing profiles in Settings](docs/screenshots/manage-profiles.jpg) |
-| **Profiles:** pick who's watching; locked profiles ask for their PIN | **Manage profiles:** names, colours and PINs; the owner adds and removes them |
+### Laptop & desktop
 
-![TorrFlix on phones](docs/screenshots/mobile.jpg)
+![TorrFlix on a laptop: profile picker, home, title page with sources, episodes, search, Watch Now, player, downloads and settings](docs/screenshots/laptop.jpg)
+
+Hover a poster for a trailer preview; title pages rank every source from your indexers, with one-click Play or Download.
+
+### TV
+
+![TorrFlix on a TV: the same screens driven by a remote, with an on-screen keyboard for search](docs/screenshots/tv.jpg)
+
+Smart TVs, streaming sticks and consoles get TV mode: the arrow keys move focus, search types on an on-screen keyboard, and links that would leave the app stay put. Force it on or off with `?tv=1` / `?tv=0`.
+
+### Phone
+
+![TorrFlix on a phone: every screen with the bottom tab bar](docs/screenshots/phone.jpg)
+
+Add it to your Home Screen to use it like an app; finished files save straight to the device.
 
 <sub>Screenshots use the built-in demo data (`VITE_MOCK=1 pnpm -C web dev`). Artwork comes from Cinemeta and belongs to its
 respective rights holders; the player shows *Big Buck Bunny* © Blender Foundation (CC BY 3.0).</sub>
