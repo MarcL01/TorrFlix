@@ -1,7 +1,14 @@
 import { ApiError } from '@/data/client'
-import type { LibraryEntry, MetaDetail, MetaItem, Release } from '@/data/types'
+import type { LibraryEntry, MetaDetail, MetaItem, Release, Torrent } from '@/data/types'
 
 export const titleHref = (i: Pick<MetaItem, 'type' | 'imdbId'>) => `/title/${i.type}/${i.imdbId}`
+
+/** A downloaded title: its title page, or (a download matched to no title) straight to its video. */
+export const watchNowHref = (i: Pick<MetaItem, 'type' | 'imdbId'>, t?: Torrent) => {
+  if (i.imdbId) return titleHref(i)
+  const v = t?.files.find((f) => f.isVideo && f.selected) ?? t?.files.find((f) => f.isVideo)
+  return t && v ? `/watch/${t.id}/${v.index}` : '/downloads'
+}
 
 /** "S01E03". */
 export const episodeLabel = (season: number, episode: number) =>

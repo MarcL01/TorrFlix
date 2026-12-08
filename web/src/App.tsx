@@ -12,6 +12,7 @@ import SearchPage from '@/pages/Search'
 import SettingsPage from '@/pages/Settings'
 import { SetupPage } from '@/pages/Setup'
 import TitlePage from '@/pages/Title'
+import WatchNowPage from '@/pages/WatchNow'
 
 // media-chrome + Cast SDK glue are heavy — only load them when watching.
 const WatchPage = lazy(() => import('@/pages/Watch'))
@@ -93,6 +94,7 @@ const router = createBrowserRouter([
               { index: true, element: <HomePage /> },
               { path: '/search', element: <SearchPage /> },
               { path: '/title/:type/:id', element: <TitlePage /> },
+              { path: '/watch-now', element: <WatchNowPage /> },
               { path: '/downloads', element: <DownloadsPage /> },
               { path: '/settings', element: <SettingsPage /> },
               { path: '*', element: <Navigate to="/" replace /> },

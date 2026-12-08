@@ -1,5 +1,5 @@
 import { Button, Dropdown, Label, SearchField, Tooltip, toast } from '@heroui/react'
-import { Download, Film, Home, LogOut, Pencil, Search, Settings, ShieldAlert, Tv, Unplug, Users, X } from 'lucide-react'
+import { Download, Film, Home, LogOut, MonitorPlay, Pencil, Search, Settings, ShieldAlert, Tv, Unplug, Users, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { Logo, Monogram } from '@/components/Brand'
@@ -18,7 +18,7 @@ const NAV = [
   { to: '/', label: 'Home', icon: Home, end: true },
   { to: '/search?type=movie', label: 'Movies', icon: Film },
   { to: '/search?type=series', label: 'Series', icon: Tv },
-  { to: '/downloads', label: 'My Downloads', icon: Download },
+  { to: '/watch-now', label: 'Watch Now', icon: MonitorPlay },
 ]
 
 function useScrolled(threshold = 24) {
@@ -345,8 +345,7 @@ export function AppLayout() {
           </Link>
           <ul className="hidden shrink-0 items-center gap-5 md:flex">
             {NAV.map((n) => (
-              // "My Downloads" duplicates the downloads icon; drop the text link until there's room.
-              <li key={n.to} className={n.to === '/downloads' ? 'hidden lg:block' : undefined}>
+              <li key={n.to}>
                 <NavLink
                   to={n.to}
                   className={cn(
@@ -379,7 +378,7 @@ export function AppLayout() {
         {[
           { to: '/', label: 'Home', icon: Home },
           { to: '/search', label: 'Search', icon: Search },
-          { to: '/downloads', label: 'Downloads', icon: Download },
+          { to: '/watch-now', label: 'Watch Now', icon: MonitorPlay },
           { to: '/settings', label: 'Settings', icon: Settings },
         ].map((t) => (
           <NavLink

@@ -2313,6 +2313,40 @@
         ]
       }
     },
+    "/api/catalog/watch-now": {
+      "get": {
+        "operationId": "get-watch-now",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MetaItem"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Downloads that can be streamed now, one per title",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
     "/api/events": {
       "get": {
         "operationId": "stream-events",

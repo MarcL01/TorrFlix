@@ -4,7 +4,7 @@ import { useMemo } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Artwork, TitleLogo } from '@/components/Artwork'
 import { ContinueCard, PosterCard, PosterSkeleton } from '@/components/Cards'
-import { titleHref } from '@/lib/media'
+import { titleHref, watchNowHref } from '@/lib/media'
 import { ErrorState } from '@/components/States'
 import { Rail } from '@/components/Rail'
 import { useHeroTrailer } from '@/components/Trailer'
@@ -115,8 +115,8 @@ export default function HomePage() {
               title={row.title}
               action={
                 row.kind === 'downloads' ? (
-                  <Link to="/downloads" className="text-sm font-semibold text-accent-soft-foreground hover:underline">
-                    Manage
+                  <Link to="/watch-now" className="text-sm font-semibold text-accent-soft-foreground hover:underline">
+                    View all
                   </Link>
                 ) : undefined
               }
@@ -129,6 +129,7 @@ export default function HomePage() {
                     key={`${row.id}-${it.imdbId}`}
                     item={it}
                     torrent={row.kind === 'downloads' && it.torrentId != null ? byId.get(it.torrentId) : undefined}
+                    href={row.kind === 'downloads' ? watchNowHref(it, it.torrentId != null ? byId.get(it.torrentId) : undefined) : undefined}
                     className={posterW}
                   />
                 ),

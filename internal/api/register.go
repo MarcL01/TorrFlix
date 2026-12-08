@@ -146,6 +146,7 @@ func (s *Server) Register(api huma.API) {
 
 	// catalog / meta
 	huma.Register(api, op("GET", "/api/catalog/home", "get-home-catalog", tagCatalog, "Home page rows"), s.homeCatalog)
+	huma.Register(api, op("GET", "/api/catalog/watch-now", "get-watch-now", tagCatalog, "Downloads that can be streamed now, one per title"), s.watchNow)
 	huma.Register(api, op("GET", "/api/meta/suggest", "suggest-titles", tagMeta, "Titles matching what is being typed (Cinemeta; no Prowlarr search)"), s.suggest)
 	huma.Register(api, op("GET", "/api/meta/{type}/{imdbId}", "get-meta", tagMeta, "Title details"), s.getMeta)
 	huma.Register(api, op("GET", "/api/meta/{type}/{imdbId}/releases", "get-meta-releases", tagMeta, "Releases scoped to a title"), s.metaReleases)

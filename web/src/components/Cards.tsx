@@ -15,7 +15,7 @@ import { ImdbLink } from './ImdbLink'
  * Portrait poster with a Netflix-style delayed hover lift: the card grows,
  * the art dims and an info panel (title, year, rating, genres) rises in.
  */
-export function PosterCard({ item, torrent, className }: { item: MetaItem; torrent?: Torrent; className?: string }) {
+export function PosterCard({ item, torrent, href, className }: { item: MetaItem; torrent?: Torrent; href?: string; className?: string }) {
   const done = torrent?.status === 'completed'
   // Resting the mouse on a poster with a trailer opens the trailer preview.
   const auto = useAutoplayTrailers()
@@ -35,7 +35,7 @@ export function PosterCard({ item, torrent, className }: { item: MetaItem; torre
         ref={ref}
         onMouseEnter={hoverIn}
         onMouseLeave={() => clearTimeout(timer.current)}
-        to={titleHref(item)}
+        to={href ?? titleHref(item)}
         className={cn(
           'group/card relative block shrink-0 snap-start rounded-lg outline-none',
           'transition-transform duration-300 ease-out hover:z-20 hover:scale-[1.08] hover:delay-200 focus-visible:z-20 focus-visible:scale-[1.08]',

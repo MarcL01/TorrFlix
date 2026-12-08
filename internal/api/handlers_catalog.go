@@ -134,18 +134,9 @@ func (s *Server) homeCatalog(ctx context.Context, in *Empty) (*out[HomeCatalog],
 			cat.Rows = append(cat.Rows, CatalogRow{ID: "continue", Title: "Continue Watching", Kind: "continue", Items: proxyItems(items)})
 		}
 	}
-	// My downloads.
-	if rows, err := s.recentDownloads(20); err == nil && len(rows) > 0 {
-		items := make([]dto.MetaItem, 0, len(rows))
-		for _, t := range rows {
-			it := s.itemFromTorrent(ctx, t)
-			if v, err := s.Eng.View(ctx, t.ID); err == nil {
-				p := v.Progress
-				it.Progress = &p
-			}
-			items = append(items, it)
-		}
-		cat.Rows = append(cat.Rows, CatalogRow{ID: "downloads", Title: "My Downloads", Kind: "downloads", Items: proxyItems(items)})
+	// Watch now: the latest downloaded or watched; the Watch now page has them all.
+	if items, err := s.watchNowItems(ctx, homeWatchNow); err == nil && len(items) > 0 {
+		cat.Rows = append(cat.Rows, CatalogRow{ID: "downloads", Title: "Watch Now", Kind: "downloads", Items: proxyItems(items)})
 	}
 
 	// Provider rows, fetched concurrently; failures only drop that row.
@@ -214,14 +205,84 @@ func (s *Server) homeCatalog(ctx context.Context, in *Empty) (*out[HomeCatalog],
 	return &out[HomeCatalog]{cat}, nil
 }
 
-// recentDownloads lists the newest downloads (not evicted plays), at most n.
-func (s *Server) recentDownloads(n int) ([]*store.Torrent, error) {
-	rows, err := s.DB.Torrents.Filter(func(t *store.Torrent) bool {
-		return t.Mode == store.ModeDownload && t.Status != store.StatusRemoved
-	})
-	sort.SliceStable(rows, func(i, j int) bool { return rows[i].AddedAt.After(rows[j].AddedAt) })
-	if len(rows) > n {
-		rows = rows[:n]
+// streamable reports whether a download can be watched now: it has a video
+// file it is fetching (or has), and is not failed or still finding its files.
+func streamable(t *store.Torrent) bool {
+	switch t.Status {
+	case store.StatusResolving, store.StatusFetchingMetadata, store.StatusError, store.StatusRemoved:
+		return false
 	}
-	return rows, err
+	for _, f := range t.Files {
+		if f.IsVideo && f.Priority > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// homeWatchNow is how many Watch now titles the home page shows.
+const homeWatchNow = 12
+
+func (s *Server) watchNow(ctx context.Context, _ *struct{}) (*out[[]MetaItem], error) {
+	items, err := s.watchNowItems(ctx, 0)
+	if err != nil {
+		return nil, err
+	}
+	return &out[[]MetaItem]{proxyItems(items)}, nil
+}
+
+// watchNowItems lists what is downloaded or downloading and can be streamed:
+// one card per title (its most complete copy), most recently added or watched
+// first; at most limit of them (0: all).
+func (s *Server) watchNowItems(ctx context.Context, limit int) ([]dto.MetaItem, error) {
+	rows, err := s.DB.Torrents.Filter(func(t *store.Torrent) bool { return t.Mode == store.ModeDownload && streamable(t) })
+	if err != nil {
+		return nil, err
+	}
+	type pick struct {
+		t        *store.Torrent
+		progress float64
+		used     time.Time
+	}
+	best := map[string]*pick{}
+	var order []string
+	for _, t := range rows {
+		key := fmt.Sprint("t", t.ID)
+		if t.ImdbID != nil && *t.ImdbID != "" {
+			key = *t.ImdbID
+		}
+		p := pick{t: t, used: t.AddedAt}
+		if t.LastAccessedAt.After(p.used) {
+			p.used = t.LastAccessedAt
+		}
+		if v, err := s.Eng.View(ctx, t.ID); err == nil {
+			p.progress = v.Progress
+		}
+		cur, ok := best[key]
+		if !ok {
+			order = append(order, key)
+			best[key] = &p
+			continue
+		}
+		used := cur.used
+		if p.used.After(used) {
+			used = p.used
+		}
+		if p.progress > cur.progress {
+			*cur = p
+		}
+		cur.used = used
+	}
+	sort.SliceStable(order, func(i, j int) bool { return best[order[i]].used.After(best[order[j]].used) })
+	if limit > 0 && len(order) > limit {
+		order = order[:limit]
+	}
+	items := make([]dto.MetaItem, 0, len(order))
+	for _, k := range order {
+		p := best[k]
+		it := s.itemFromTorrent(ctx, p.t)
+		it.Progress = &p.progress
+		items = append(items, it)
+	}
+	return items, nil
 }

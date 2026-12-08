@@ -36,6 +36,7 @@ export const qk = {
   me: ['me'] as const,
   system: ['system'] as const,
   home: ['home'] as const,
+  watchNow: ['watch-now'] as const,
   search: (q: string, type: string) => ['search', q, type] as const,
   suggest: (q: string, type: string) => ['suggest', q, type] as const,
   meta: (type: MetaType, id: string) => ['meta', type, id] as const,
@@ -399,6 +400,18 @@ export function useDeleteTorrent() {
       qc.invalidateQueries({ queryKey: qk.system })
     },
   })
+}
+
+/** Downloads that can be streamed now, one card per title, most recently added or watched first. */
+export function useWatchNow() {
+  const qc = useQueryClient()
+  const { data: torrents } = useTorrents()
+  // Refetch when a download is added, removed, or gets its file list / finishes.
+  const sig = (torrents ?? []).map((t) => `${t.id}:${t.status}:${t.files.length}`).join(',')
+  useEffect(() => {
+    qc.invalidateQueries({ queryKey: qk.watchNow })
+  }, [sig, qc])
+  return useQuery({ queryKey: qk.watchNow, queryFn: () => api<MetaItem[]>('GET', '/api/catalog/watch-now') })
 }
 
 /** Removed downloads whose files were kept on disk. */

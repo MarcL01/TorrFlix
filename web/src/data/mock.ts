@@ -202,7 +202,7 @@ function home(): HomeCatalog {
     hero: byId.get('tt15239678')!,
     rows: [
       { id: 'continue', title: 'Continue Watching', kind: 'continue', items: cont },
-      { id: 'downloads', title: 'My Downloads', kind: 'downloads', items: dls },
+      { id: 'downloads', title: 'Watch Now', kind: 'downloads', items: dls.slice(0, 12) },
       { id: 'trending-movies', title: 'Trending Movies', kind: 'catalog', items: [...movies].reverse() },
       { id: 'popular-series', title: 'Popular Series', kind: 'catalog', items: series },
       { id: 'scifi', title: 'Mind-Bending Sci-Fi', kind: 'catalog', items: items.filter((i) => i.genres.includes('Sci-Fi')) },
@@ -318,6 +318,8 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
         ffmpeg: { available: true, version: '7.1' }, authDisabled: false,
       }
     if (p === '/api/catalog/home') return home()
+    if (p === '/api/catalog/watch-now')
+      return torrents.filter((t) => t.mode === 'download' && t.files.some((f) => f.isVideo)).map((t) => ({ ...byId.get(t.imdbId!)!, torrentId: t.id, progress: t.progress }))
     if (p === '/api/search') return search(url.searchParams.get('q') ?? '', url.searchParams.get('type') ?? 'all')
     if (p === '/api/meta/suggest') {
       const q = (url.searchParams.get('q') ?? '').toLowerCase()
