@@ -317,6 +317,11 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       }
     if (p === '/api/catalog/home') return home()
     if (p === '/api/search') return search(url.searchParams.get('q') ?? '', url.searchParams.get('type') ?? 'all')
+    if (p === '/api/meta/suggest') {
+      const q = (url.searchParams.get('q') ?? '').toLowerCase()
+      const t = url.searchParams.get('type') ?? 'all'
+      return { items: items.filter((i) => i.name.toLowerCase().includes(q) && (t === 'all' || i.type === t)).slice(0, 8) }
+    }
     let m = p.match(/^\/api\/meta\/(movie|series)\/([^/]+)(\/releases)?$/)
     if (m) {
       const type = m[1] as MetaType

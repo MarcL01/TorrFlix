@@ -49,6 +49,11 @@ type searchIn struct {
 	Source     string `query:"source" enum:"auto,cache,refresh" default:"auto" doc:"auto: the saved results of this search if there are any, else ask Prowlarr. cache: saved results only. refresh: ask Prowlarr again."`
 }
 
+type suggestIn struct {
+	Q    string `query:"q" minLength:"1" maxLength:"100" doc:"What has been typed so far."`
+	Type string `query:"type" enum:"all,movie,series" default:"all"`
+}
+
 type MetaPath struct {
 	Type   string `path:"type" enum:"movie,series"`
 	IMDbID string `path:"imdbId" pattern:"^tt[0-9]+$"`
@@ -141,6 +146,7 @@ func (s *Server) Register(api huma.API) {
 
 	// catalog / meta
 	huma.Register(api, op("GET", "/api/catalog/home", "get-home-catalog", tagCatalog, "Home page rows"), s.homeCatalog)
+	huma.Register(api, op("GET", "/api/meta/suggest", "suggest-titles", tagMeta, "Titles matching what is being typed (Cinemeta; no Prowlarr search)"), s.suggest)
 	huma.Register(api, op("GET", "/api/meta/{type}/{imdbId}", "get-meta", tagMeta, "Title details"), s.getMeta)
 	huma.Register(api, op("GET", "/api/meta/{type}/{imdbId}/releases", "get-meta-releases", tagMeta, "Releases scoped to a title"), s.metaReleases)
 	huma.Register(api, op("GET", "/api/meta/{type}/{imdbId}/library", "get-meta-library", tagMeta, "What the library holds of a title, with the profile's progress"), s.metaLibrary)

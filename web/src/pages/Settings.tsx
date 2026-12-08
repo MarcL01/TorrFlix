@@ -9,6 +9,7 @@ import {
   Input,
   Label,
   Spinner,
+  Switch,
   Tabs,
   TextField,
   toast,
@@ -36,6 +37,7 @@ import {
 import type { Indexer, Profile, ProwlarrTestResult } from '@/data/types'
 import { bytes, cn } from '@/lib/format'
 import { Marquee } from '@/components/Marquee'
+import { setAutoplayTrailers, useAutoplayTrailers } from '@/lib/trailer'
 
 function Panel({ title, description, children, aside }: { title: string; description?: React.ReactNode; children: React.ReactNode; aside?: React.ReactNode }) {
   return (
@@ -487,6 +489,24 @@ function ProfilesPanel() {
   )
 }
 
+/** Choices kept in this browser only, so a TV and a phone can differ. */
+function DevicePanel() {
+  const trailers = useAutoplayTrailers()
+  return (
+    <Panel title="This device" description="Saved in this browser only, so each TV, phone and computer can choose differently.">
+      <Switch isSelected={trailers} onChange={setAutoplayTrailers}>
+        <Switch.Content>
+          <Switch.Control>
+            <Switch.Thumb />
+          </Switch.Control>
+          <Label>Autoplay trailers</Label>
+        </Switch.Content>
+        <Description>Play trailers muted behind the featured title and title pages, and when the mouse rests on a poster.</Description>
+      </Switch>
+    </Panel>
+  )
+}
+
 type Tab = 'prowlarr' | 'metadata' | 'profiles' | 'server' | 'account'
 
 const TABS: { id: Tab; label: string; ownerOnly?: boolean }[] = [
@@ -535,8 +555,9 @@ export default function SettingsPage() {
         <Tabs.Panel id="server" className="pt-6">
           <ServerPanel />
         </Tabs.Panel>
-        <Tabs.Panel id="account" className="pt-6">
+        <Tabs.Panel id="account" className="space-y-6 pt-6">
           <AccountPanel />
+          <DevicePanel />
         </Tabs.Panel>
       </Tabs>
     </div>

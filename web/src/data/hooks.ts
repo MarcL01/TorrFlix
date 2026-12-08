@@ -7,6 +7,7 @@ import type {
   HomeCatalog,
   Indexer,
   MetaDetail,
+  MetaItem,
   MetaType,
   MetadataSettings,
   Playback,
@@ -35,6 +36,7 @@ export const qk = {
   system: ['system'] as const,
   home: ['home'] as const,
   search: (q: string, type: string) => ['search', q, type] as const,
+  suggest: (q: string, type: string) => ['suggest', q, type] as const,
   meta: (type: MetaType, id: string) => ['meta', type, id] as const,
   library: (type: MetaType, id: string) => ['library', type, id] as const,
   releases: (type: MetaType, id: string, season?: number, episode?: number) =>
@@ -217,6 +219,19 @@ export const useSearch = (q: string, type: 'all' | MetaType) =>
     enabled: q.trim().length > 1,
     placeholderData: keepPreviousData,
     staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+    retry: false,
+  })
+
+/** Titles matching what is being typed, from Cinemeta (never asks Prowlarr). */
+export const useSuggest = (q: string, type: 'all' | MetaType) =>
+  useQuery({
+    queryKey: qk.suggest(q, type),
+    // Tagged with its query: the previous answer shows while the next loads only if it still fits.
+    queryFn: () => api<{ items: MetaItem[] }>('GET', `/api/meta/suggest?${new URLSearchParams({ q, type })}`).then((r) => ({ q, items: r.items })),
+    enabled: q.length > 1,
+    placeholderData: keepPreviousData,
+    staleTime: 10 * 60_000,
     refetchOnWindowFocus: false,
     retry: false,
   })

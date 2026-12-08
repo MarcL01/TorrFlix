@@ -80,6 +80,11 @@
     from { transform: translateX(0); }
     to { transform: translateX(calc(-1 * var(--marquee-shift))); }
   }
+  /* Hover preview growing out of its poster. */
+  @keyframes preview-in {
+    from { opacity: 0; transform: scale(0.72); }
+    to { opacity: 1; transform: none; }
+  }
   @keyframes shake {
     0%, 100% { transform: none; }
     20%, 60% { transform: translateX(-8px); }

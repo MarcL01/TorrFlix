@@ -190,6 +190,8 @@ export interface MetaItem {
   /** Continue Watching: the episode being watched (or up next, when torrentId is absent). */
   season?: number
   episode?: number
+  /** YouTube id of the title's main trailer. */
+  trailer?: string
 }
 
 /** A video of a title already in the library, with this profile's progress in it. */

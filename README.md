@@ -14,6 +14,8 @@ connections are refused).
 - **Netflix-style browsing**: billboard, rails, continue watching, title pages with episode pickers
 - **Profiles**: a "Who's watching?" picker with optional 4-digit PINs; everyone keeps their own Continue Watching and resume points, downloads are shared
 - **Prowlarr-only search**: connect once, every indexer is discovered and searched; untick the ones you want skipped
+- **Search suggestions**: titles (with posters) appear as you type, straight from Cinemeta, so indexers are only searched when you press Enter or pick one
+- **Trailers**: the billboard and title pages fade into the trailer, and resting the mouse on a poster opens a preview; switch autoplay off per device in Settings → Account
 - **Magnet links**: paste a magnet link or info hash into the search box to play or download it, or add it on the Downloads page; works even without Prowlarr
 - **Stream or download**: play while downloading, or keep it; the Download button shows live progress and can't be clicked twice
 - **Save to your device**: grab any finished file, or a whole torrent as one `.zip`; subtitles and other text are compressed at the highest level, video is sent as is (it's already compressed)

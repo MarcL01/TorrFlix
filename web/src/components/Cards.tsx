@@ -1,4 +1,5 @@
 import { Check, Play, Star } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import type { MetaItem, Torrent } from '@/data/types'
 import { cn, pct } from '@/lib/format'
@@ -6,6 +7,8 @@ import { episodeLabel, titleHref } from '@/lib/media'
 import { Artwork } from './Artwork'
 import { ProgressRing } from './DownloadButton'
 import { Marquee } from '@/components/Marquee'
+import { canHover, useAutoplayTrailers } from '@/lib/trailer'
+import { HoverPreview } from './Preview'
 
 /**
  * Portrait poster with a Netflix-style delayed hover lift: the card grows,
@@ -13,65 +16,84 @@ import { Marquee } from '@/components/Marquee'
  */
 export function PosterCard({ item, torrent, className }: { item: MetaItem; torrent?: Torrent; className?: string }) {
   const done = torrent?.status === 'completed'
+  // Resting the mouse on a poster with a trailer opens the trailer preview.
+  const auto = useAutoplayTrailers()
+  const ref = useRef<HTMLAnchorElement>(null)
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const [anchor, setAnchor] = useState<DOMRect | null>(null)
+  const close = useCallback(() => setAnchor(null), [])
+  useEffect(() => () => clearTimeout(timer.current), [])
+  const hoverIn = () => {
+    if (!item.trailer || !auto || !canHover()) return
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => ref.current && setAnchor(ref.current.getBoundingClientRect()), 700)
+  }
   return (
-    <Link
-      to={titleHref(item)}
-      className={cn(
-        'group/card relative block shrink-0 snap-start rounded-lg outline-none',
-        'transition-transform duration-300 ease-out hover:z-20 hover:scale-[1.08] hover:delay-200 focus-visible:z-20 focus-visible:scale-[1.08]',
-        'focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:ring-offset-2 focus-visible:ring-offset-background',
-        className,
-      )}
-      aria-label={`${item.name}${item.year ? ` (${item.year})` : ''}`}
-    >
-      <Artwork
-        src={item.poster}
-        alt={item.name}
-        className="aspect-[2/3] w-full rounded-lg shadow-lg shadow-black/40 ring-1 ring-white/5"
-      />
-      {torrent && (
-        <span
+    <>
+      <Link
+        ref={ref}
+        onMouseEnter={hoverIn}
+        onMouseLeave={() => clearTimeout(timer.current)}
+        to={titleHref(item)}
+        className={cn(
+          'group/card relative block shrink-0 snap-start rounded-lg outline-none',
+          'transition-transform duration-300 ease-out hover:z-20 hover:scale-[1.08] hover:delay-200 focus-visible:z-20 focus-visible:scale-[1.08]',
+          'focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+          className,
+        )}
+        aria-label={`${item.name}${item.year ? ` (${item.year})` : ''}`}
+      >
+        <Artwork
+          src={item.poster}
+          alt={item.name}
+          className="aspect-[2/3] w-full rounded-lg shadow-lg shadow-black/40 ring-1 ring-white/5"
+        />
+        {torrent && (
+          <span
+            className={cn(
+              'absolute right-2 top-2 inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-bold tabular-nums shadow backdrop-blur-md',
+              done ? 'bg-success/90 text-success-foreground' : 'bg-black/70 text-white',
+            )}
+          >
+            {done ? <Check className="size-3" strokeWidth={3} /> : <ProgressRing value={torrent.progress} size={12} stroke={2} className="text-accent" />}
+            {done ? 'Saved' : pct(torrent.progress)}
+          </span>
+        )}
+        <div
           className={cn(
-            'absolute right-2 top-2 inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-bold tabular-nums shadow backdrop-blur-md',
-            done ? 'bg-success/90 text-success-foreground' : 'bg-black/70 text-white',
+            'pointer-events-none absolute inset-0 flex flex-col justify-end rounded-lg p-3 opacity-0',
+            'bg-gradient-to-t from-black via-black/70 to-transparent transition-opacity duration-300',
+            'group-hover/card:opacity-100 group-hover/card:delay-200 group-focus-visible/card:opacity-100',
           )}
         >
-          {done ? <Check className="size-3" strokeWidth={3} /> : <ProgressRing value={torrent.progress} size={12} stroke={2} className="text-accent" />}
-          {done ? 'Saved' : pct(torrent.progress)}
-        </span>
-      )}
-      <div
-        className={cn(
-          'pointer-events-none absolute inset-0 flex flex-col justify-end rounded-lg p-3 opacity-0',
-          'bg-gradient-to-t from-black via-black/70 to-transparent transition-opacity duration-300',
-          'group-hover/card:opacity-100 group-hover/card:delay-200 group-focus-visible/card:opacity-100',
-        )}
-      >
-        <div className="translate-y-2 space-y-1.5 transition-transform duration-300 group-hover/card:translate-y-0 group-hover/card:delay-200">
-          <div className="flex items-center gap-2">
-            <span className="grid size-8 place-items-center rounded-full bg-white text-black shadow-lg">
-              <Play className="ml-0.5 size-4 fill-current" />
-            </span>
-          </div>
-          <p className="line-clamp-2 text-sm font-bold leading-tight text-white">{item.name}</p>
-          <div className="flex items-center gap-2 text-[11px] font-medium text-white/75">
-            {item.rating != null && (
-              <span className="inline-flex items-center gap-0.5 text-warning">
-                <Star className="size-3 fill-current" />
-                {item.rating.toFixed(1)}
+          <div className="translate-y-2 space-y-1.5 transition-transform duration-300 group-hover/card:translate-y-0 group-hover/card:delay-200">
+            <div className="flex items-center gap-2">
+              <span className="grid size-8 place-items-center rounded-full bg-white text-black shadow-lg">
+                <Play className="ml-0.5 size-4 fill-current" />
               </span>
+            </div>
+            <p className="line-clamp-2 text-sm font-bold leading-tight text-white">{item.name}</p>
+            <div className="flex items-center gap-2 text-[11px] font-medium text-white/75">
+              {item.rating != null && (
+                <span className="inline-flex items-center gap-0.5 text-warning">
+                  <Star className="size-3 fill-current" />
+                  {item.rating.toFixed(1)}
+                </span>
+              )}
+              {item.year && <span>{item.year}</span>}
+              <span className="rounded border border-white/30 px-1 text-[10px] uppercase tracking-wide">
+                {item.type === 'series' ? 'Series' : 'Film'}
+              </span>
+            </div>
+            {item.genres.length > 0 && (
+              <Marquee className="text-[11px] text-white/60">{item.genres.slice(0, 3).join(' • ')}</Marquee>
             )}
-            {item.year && <span>{item.year}</span>}
-            <span className="rounded border border-white/30 px-1 text-[10px] uppercase tracking-wide">
-              {item.type === 'series' ? 'Series' : 'Film'}
-            </span>
           </div>
-          {item.genres.length > 0 && (
-            <Marquee className="text-[11px] text-white/60">{item.genres.slice(0, 3).join(' • ')}</Marquee>
-          )}
         </div>
-      </div>
-    </Link>
+      </Link>
+      {/* Outside the link: clicks in the preview must not also open the card. */}
+      {anchor && <HoverPreview item={item} anchor={anchor} onClose={close} />}
+    </>
   )
 }
 

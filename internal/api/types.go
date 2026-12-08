@@ -39,6 +39,7 @@ type (
 	MetaItem              = dto.MetaItem
 	CatalogRow            = dto.CatalogRow
 	HomeCatalog           = dto.HomeCatalog
+	Suggestions           = dto.Suggestions
 	Trailer               = dto.Trailer
 	Episode               = dto.Episode
 	Season                = dto.Season

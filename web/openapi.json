@@ -597,6 +597,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "trailer": {
+            "description": "YouTube id of the title's main trailer",
+            "type": "string"
+          },
           "trailers": {
             "items": {
               "$ref": "#/components/schemas/Trailer"
@@ -678,6 +682,10 @@
           "torrentId": {
             "format": "int64",
             "type": "integer"
+          },
+          "trailer": {
+            "description": "YouTube id of the title's main trailer",
+            "type": "string"
           },
           "type": {
             "enum": [
@@ -1450,6 +1458,21 @@
         "required": [
           "label",
           "url"
+        ],
+        "type": "object"
+      },
+      "Suggestions": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MetaItem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
         ],
         "type": "object"
       },
@@ -2616,6 +2639,65 @@
         "summary": "Sync indexers from Prowlarr",
         "tags": [
           "indexers"
+        ]
+      }
+    },
+    "/api/meta/suggest": {
+      "get": {
+        "operationId": "suggest-titles",
+        "parameters": [
+          {
+            "description": "What has been typed so far.",
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "description": "What has been typed so far.",
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "type",
+            "schema": {
+              "default": "all",
+              "enum": [
+                "all",
+                "movie",
+                "series"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Suggestions"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Titles matching what is being typed (Cinemeta; no Prowlarr search)",
+        "tags": [
+          "meta"
         ]
       }
     },

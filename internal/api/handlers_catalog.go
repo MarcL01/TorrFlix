@@ -29,6 +29,14 @@ func proxyItems(l []dto.MetaItem) []dto.MetaItem {
 	return l
 }
 
+func (s *Server) suggest(ctx context.Context, in *suggestIn) (*out[Suggestions], error) {
+	items, err := s.Meta.Suggest(ctx, in.Q, in.Type, 8)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	return &out[Suggestions]{Suggestions{Items: proxyItems(items)}}, nil
+}
+
 func (s *Server) getMeta(ctx context.Context, in *MetaPath) (*out[MetaDetail], error) {
 	d, err := s.Meta.Detail(ctx, in.Type, in.IMDbID)
 	if err != nil {

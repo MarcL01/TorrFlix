@@ -29,6 +29,8 @@ export interface MetaDetail {
   season?: number;
   seasons: Season[];
   torrentId?: number;
+  /** YouTube id of the title's main trailer */
+  trailer?: string;
   trailers: Trailer[];
   type: MetaDetailType;
   year?: number;

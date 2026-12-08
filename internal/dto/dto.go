@@ -290,6 +290,7 @@ type MetaItem struct {
 	Rating      *float64 `json:"rating,omitempty"`
 	Genres      []string `json:"genres"`
 	Description string   `json:"description,omitempty"`
+	Trailer     string   `json:"trailer,omitempty" doc:"YouTube id of the title's main trailer"`
 	Progress    *float64 `json:"progress,omitempty"`
 	TorrentID   *int     `json:"torrentId,omitempty"`
 	FileIndex   *int     `json:"fileIndex,omitempty"`
@@ -322,6 +323,11 @@ type CatalogRow struct {
 	ID    string     `json:"id"`
 	Title string     `json:"title"`
 	Kind  string     `json:"kind" enum:"continue,downloads,catalog"`
+	Items []MetaItem `json:"items"`
+}
+
+// Suggestions are titles matching what is being typed in the search box.
+type Suggestions struct {
 	Items []MetaItem `json:"items"`
 }
 

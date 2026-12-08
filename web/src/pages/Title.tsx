@@ -10,6 +10,7 @@ import type { Episode, LibraryEntry, MetaType } from '@/data/types'
 import { agoLong, cn, eta, pct } from '@/lib/format'
 import { bestRelease, episodeLabel, nextEpisode, watchHref } from '@/lib/media'
 import { Marquee } from '@/components/Marquee'
+import { useHeroTrailer } from '@/components/Trailer'
 
 /** How far into an entry, 0..1 (a finished one counts as whole). */
 const progressOf = (e?: LibraryEntry) => (!e ? 0 : e.finished ? 1 : e.durationSec > 0 ? Math.min(1, e.positionSec / e.durationSec) : 0)
@@ -80,6 +81,8 @@ export default function TitlePage() {
   const navigate = useNavigate()
   const meta = useMeta(type, id)
   const d = meta.data
+  // Every trailer Cinemeta lists, in order: one that won't play falls through to the next.
+  const trailer = useHeroTrailer(d?.trailers.map((t) => t.youtubeId) ?? [], { manual: true })
   const isSeries = type === 'series'
 
   // What is already in the library and how far this profile got.
@@ -191,11 +194,16 @@ export default function TitlePage() {
     <div className="pb-24">
       <section className="relative min-h-[72vh] w-full overflow-hidden">
         <Artwork src={d.background ?? d.poster} alt="" eager className="absolute inset-0 size-full" />
+        {trailer.layer}
         <div className="fade-left absolute inset-0" />
         <div className="fade-bottom absolute inset-x-0 bottom-0 h-3/5" />
         <Button isIconOnly variant="ghost" aria-label="Back" onPress={() => navigate(-1)} className="absolute left-[var(--gutter)] top-[calc(5rem+env(safe-area-inset-top))] z-10 bg-black/40 text-white backdrop-blur lg:top-[calc(6rem+env(safe-area-inset-top))]">
           <ArrowLeft className="size-5" />
         </Button>
+        {trailer.controls && (
+          // Phones: across from the back button (the buttons fill the bottom); wider: bottom right, clear of the text.
+          <div className="absolute right-[var(--gutter)] top-[calc(5rem+env(safe-area-inset-top))] z-10 sm:bottom-10 sm:top-auto">{trailer.controls}</div>
+        )}
         {/* pt clears the fixed nav + back button so tall content never slides under them on phones */}
         <div className="relative flex min-h-[72vh] flex-col justify-end gap-4 px-[var(--gutter)] pb-8 pt-36 sm:gap-5 sm:pb-10 sm:max-w-[min(48rem,66vw)] lg:pt-40">
           <TitleLogo src={d.logo} name={d.name} className="animate-fade-up" />

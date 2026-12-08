@@ -11,6 +11,8 @@ import { cn } from '@/lib/format'
 import { magnetHref, parseMagnet } from '@/lib/magnet'
 import { Marquee } from '@/components/Marquee'
 import { isTV } from '@/lib/tv'
+import { SuggestionList, suggestionText, useSuggestions } from '@/components/Suggestions'
+import type { MetaItem } from '@/data/types'
 
 const NAV = [
   { to: '/', label: 'Home', icon: Home, end: true },
@@ -40,15 +42,43 @@ function NavSearch() {
   // Without Prowlarr only magnet links work.
   const canSearch = useProwlarr().data?.connected !== false
   // State resets on entering/leaving /search because the parent keys this component by it.
+  const type = params.get('type')
+  const [focused, setFocused] = useState(false)
+  // Hidden after a pick or Escape, and for text already in the box (a search's own query), until it is edited.
+  const [dismissed, setDismissed] = useState(true)
+  const [active, setActive] = useState(-1)
+  const items = useSuggestions(value, type === 'movie' || type === 'series' ? type : 'all', canSearch && open)
+  const showList = focused && !dismissed && items.length > 0
 
   const go = (q: string) => {
     const m = parseMagnet(q)
     if (m) return navigate(magnetHref(m))
-    const type = params.get('type')
     const sp = new URLSearchParams()
     if (q) sp.set('q', q)
     if (type) sp.set('type', type)
     navigate(`/search?${sp}`)
+  }
+
+  // A picked title only rewrites what Prowlarr is asked; Enter alone searches the text as typed.
+  const pick = (it: MetaItem) => {
+    const t = suggestionText(it)
+    setValue(t)
+    setDismissed(true)
+    setActive(-1)
+    go(t)
+  }
+  const edit = (v: string) => {
+    setValue(v)
+    setDismissed(false)
+    setActive(-1)
+  }
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (!showList) return
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      const n = items.length
+      setActive((a) => (e.key === 'ArrowDown' ? (a + 1 >= n ? -1 : a + 1) : a <= -1 ? n - 1 : a - 1))
+    } else if (e.key === 'Escape') setDismissed(true)
   }
 
   // On a TV the box would pop the TV's own keyboard: search has an on-screen one instead.
@@ -68,23 +98,51 @@ function NavSearch() {
     )
 
   return (
-    <SearchField
-      aria-label={canSearch ? 'Search titles or open a magnet link' : 'Open a magnet link'}
-      autoFocus
-      value={value}
-      // Typing only edits the box; Enter searches (or opens a magnet link).
-      onChange={setValue}
-      onSubmit={(v) => go(v.trim())}
-      onClear={() => setValue('')}
-      onBlur={() => !value && !onSearchPage && setOpen(false)}
-      className="min-w-0 max-w-72 flex-1 animate-fade-up"
-    >
-      <SearchField.Group className="w-full border border-white/15 bg-black/60 backdrop-blur-md">
-        <SearchField.SearchIcon />
-        <SearchField.Input className="min-w-0" placeholder={canSearch ? 'Titles or a magnet link' : 'Paste a magnet link'} />
-        <SearchField.ClearButton />
-      </SearchField.Group>
-    </SearchField>
+    // No transform on this box (so no animation here): the phone list is position: fixed.
+    <div className="relative min-w-0 max-w-72 flex-1">
+      <SearchField
+        aria-label={canSearch ? 'Search titles or open a magnet link' : 'Open a magnet link'}
+        autoFocus
+        value={value}
+        // Typing only edits the box and suggests titles; Enter searches (or opens a magnet link).
+        onChange={edit}
+        onSubmit={(v) => (showList && items[active] ? pick(items[active]) : go(v.trim()))}
+        onClear={() => edit('')}
+        onKeyDown={onKeyDown}
+        onFocus={() => setFocused(true)}
+        onBlur={() => {
+          setFocused(false)
+          setActive(-1)
+          if (!value && !onSearchPage) setOpen(false)
+        }}
+        className="w-full animate-fade-up"
+      >
+        <SearchField.Group className="w-full border border-white/15 bg-black/60 backdrop-blur-md">
+          <SearchField.SearchIcon />
+          <SearchField.Input
+            className="min-w-0"
+            placeholder={canSearch ? 'Titles or a magnet link' : 'Paste a magnet link'}
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={showList}
+            aria-controls={showList ? 'nav-suggest' : undefined}
+            aria-activedescendant={showList && active >= 0 ? `nav-suggest-${active}` : undefined}
+          />
+          <SearchField.ClearButton />
+        </SearchField.Group>
+      </SearchField>
+      {showList && (
+        <div
+          className={cn(
+            'z-50 rounded-xl border border-white/10 bg-black/90 p-1.5 shadow-2xl shadow-black/60 backdrop-blur-xl animate-fade-up',
+            // Phones: across the screen under the header; wider screens: under the box.
+            'fixed inset-x-3 top-[calc(4.25rem+env(safe-area-inset-top))] sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[26rem]',
+          )}
+        >
+          <SuggestionList id="nav-suggest" items={items} query={value} active={active} onPick={pick} onHover={setActive} />
+        </div>
+      )}
+    </div>
   )
 }
 

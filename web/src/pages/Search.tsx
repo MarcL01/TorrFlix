@@ -14,6 +14,7 @@ import { agoLong, cn } from '@/lib/format'
 import { parseMagnet } from '@/lib/magnet'
 import { isTV } from '@/lib/tv'
 import { TvKeyboard } from '@/components/TvKeyboard'
+import { SuggestionList, suggestionText, useSuggestions } from '@/components/Suggestions'
 
 type Filter = 'all' | MetaType
 
@@ -138,6 +139,8 @@ export default function SearchPage() {
   // indexers, so half-typed words mustn't.
   const tv = isTV()
   const [draft, setDraft] = useState(q)
+  // Titles for the half-typed word come from Cinemeta, so they can show as you type.
+  const suggestions = useSuggestions(draft !== q ? draft : '', type, tv && !noProwlarr)
   const setQuery = (v: string) => {
     const sp = new URLSearchParams(params)
     if (v.trim()) sp.set('q', v.trim())
@@ -255,6 +258,16 @@ export default function SearchPage() {
         </div>
         <TvKeyboard onChange={setDraft} onSubmit={() => setQuery(draft)} autoFocus />
         {draft.trim() && draft.trim() !== q && <p className="text-center text-sm text-muted">Press Search to find it</p>}
+        <SuggestionList
+          tv
+          items={suggestions}
+          query={draft}
+          onPick={(it) => {
+            const t = suggestionText(it)
+            setDraft(t)
+            setQuery(t)
+          }}
+        />
       </aside>
       {page}
     </div>
