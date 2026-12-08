@@ -34,3 +34,11 @@ func TestSignVerify(t *testing.T) {
 		t.Fatal("garbage accepted")
 	}
 }
+
+func TestSignedZipTokenRoundTrips(t *testing.T) {
+	s := NewSigner([]byte("k"))
+	c, err := s.Verify(s.Sign(Claims{TorrentID: 7, FileIndex: ZipAll, UserID: 2, Expires: time.Now().Add(time.Hour)}))
+	if err != nil || c.TorrentID != 7 || c.FileIndex != ZipAll || c.UserID != 2 {
+		t.Fatalf("got %+v, %v", c, err)
+	}
+}

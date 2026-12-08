@@ -162,6 +162,7 @@ func (s *Server) Register(api huma.API) {
 	huma.Register(api, op("PUT", "/api/torrents/{id}/files", "set-torrent-files", tagTorrents, "Select files to download"), s.setFiles)
 	del := op("DELETE", "/api/torrents/{id}", "delete-torrent", tagTorrents, "Remove a torrent")
 	huma.Register(api, del, s.deleteTorrent)
+	huma.Register(api, op("POST", "/api/torrents/{id}/download-link", "download-link", tagTorrents, "Signed link that saves a file (or all as a zip) without a session cookie"), s.downloadLink)
 	huma.Register(api, op("GET", "/api/kept", "list-kept", tagTorrents, "Removed downloads whose files were kept on disk"), s.listKept)
 	huma.Register(api, op("DELETE", "/api/kept/{id}", "delete-kept", tagTorrents, "Delete kept files from disk, or stop listing them"), s.deleteKept)
 

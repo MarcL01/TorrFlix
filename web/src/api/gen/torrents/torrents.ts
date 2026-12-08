@@ -29,6 +29,8 @@ import type {
   AddTorrentInput,
   DeleteKeptParams,
   DeleteTorrentParams,
+  DownloadLink,
+  DownloadLinkParams,
   ErrorModel,
   FileSelection,
   KeptDownload,
@@ -737,7 +739,106 @@ export function useGetTorrent<TData = Awaited<ReturnType<typeof getTorrent>>, TE
 
 
 
-export type setTorrentFilesResponse200 = {
+export type downloadLinkResponse200 = {
+  data: DownloadLink
+  status: 200
+}
+
+export type downloadLinkResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type downloadLinkResponseSuccess = (downloadLinkResponse200) & {
+  headers: Headers;
+};
+export type downloadLinkResponseError = (downloadLinkResponseDefault) & {
+  headers: Headers;
+};
+
+export type downloadLinkResponse = (downloadLinkResponseSuccess | downloadLinkResponseError)
+
+export const getDownloadLinkUrl = (id: number,
+    params?: DownloadLinkParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/torrents/${id}/download-link?${stringifiedParams}` : `/api/torrents/${id}/download-link`
+}
+
+/**
+ * @summary Signed link that saves a file (or all as a zip) without a session cookie
+ */
+export const downloadLink = async (id: number,
+    params?: DownloadLinkParams, options?: Parameters<typeof apiFetch>[1]): Promise<downloadLinkResponse> => {
+
+  return apiFetch<downloadLinkResponse>(getDownloadLinkUrl(id,params),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getDownloadLinkMutationKey = () => ['downloadLink'] as const;
+
+export const getDownloadLinkMutationOptions = <TError = ErrorModel,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof downloadLink>>, TError,DownloadLinkMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof downloadLink>>, TError,DownloadLinkMutationVariables, TContext> => {
+
+const mutationKey = getDownloadLinkMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof downloadLink>>, DownloadLinkMutationVariables> = (props) => {
+          const {id,params} = props ?? {};
+
+          return  downloadLink(id,params,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DownloadLinkMutationResult = NonNullable<Awaited<ReturnType<typeof downloadLink>>>
+
+    export type DownloadLinkMutationError = ErrorModel
+    export type DownloadLinkMutationVariables = {id: number;params?: DownloadLinkParams}
+
+    /** @summary Signed link that saves a file (or all as a zip) without a session cookie */
+export const useDownloadLink = <TError = ErrorModel,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof downloadLink>>, TError,DownloadLinkMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof downloadLink>>,
+        TError,
+        DownloadLinkMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDownloadLinkMutationOptions(options), queryClient);
+    }
+    export type setTorrentFilesResponse200 = {
   data: Torrent
   status: 200
 }

@@ -58,6 +58,7 @@ type (
 	TorrentUpdated        = dto.TorrentUpdated
 	TorrentRemovedEvent   = dto.TorrentRemovedEvent
 	KeptDownload          = dto.KeptDownload
+	DownloadLink          = dto.DownloadLink
 	InterfaceStatusEvent  = dto.InterfaceStatusEvent
 	IndexersSyncedEvent   = dto.IndexersSyncedEvent
 )

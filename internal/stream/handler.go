@@ -75,6 +75,10 @@ func (h *Handler) streamSigned(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusForbidden)
 		return
 	}
+	if c.FileIndex == ZipAll {
+		h.zip(w, r, c.TorrentID)
+		return
+	}
 	if r.PathValue("name") == "remux.mp4" {
 		h.remux(w, r, c.TorrentID, c.FileIndex)
 		return

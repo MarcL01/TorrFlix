@@ -471,6 +471,11 @@ type TorrentProgressEvent struct {
 	Status         string  `json:"status"`
 }
 
+// DownloadLink is a signed URL that saves a file without a session cookie.
+type DownloadLink struct {
+	URL string `json:"url"`
+}
+
 // KeptDownload is a download removed from TorrFlix whose files were kept on disk.
 type KeptDownload struct {
 	ID       int       `json:"id"`

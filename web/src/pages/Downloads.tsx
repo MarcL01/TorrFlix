@@ -1,6 +1,7 @@
-import { Button, Checkbox, CheckboxGroup, Chip, Label, Modal, ProgressBar, Tabs, Tooltip, toast } from '@heroui/react'
+import { Button, buttonVariants, Checkbox, CheckboxGroup, Chip, Label, Modal, ProgressBar, Tabs, Tooltip, toast } from '@heroui/react'
 import {
   Check,
+  Copy,
   Download,
   DownloadCloud,
   FileArchive,
@@ -27,6 +28,7 @@ import {
   useAddTorrent,
   useDeleteKept,
   useDeleteTorrent,
+  useDownloadLink,
   useIsOwner,
   useKept,
   usePauseTorrent,
@@ -55,31 +57,107 @@ const STATUS: Record<TorrentStatus, { label: string; color: 'default' | 'accent'
 const fileHref = (t: Torrent, f: TorrentFile) => `/stream/${t.id}/${f.index}/${encodeURIComponent(f.name)}?download=1`
 const zipHref = (t: Torrent) => `/stream/${t.id}/zip/${encodeURIComponent(t.name)}.zip`
 const isDone = (f: TorrentFile) => f.selected && f.bytesCompleted >= f.size
-const saveToDevice = (href: string) => window.location.assign(href)
+
+/**
+ * An iPhone/iPad home-screen app downloads a file invisibly, then shows it in
+ * a full-screen viewer with no way back. There, saving goes through Safari
+ * instead (progress, then Files › Downloads), using a signed link because
+ * Safari doesn't share the app's login.
+ */
+const inHomeScreenApp = () => (navigator as Navigator & { standalone?: boolean }).standalone === true
+
+function useSaveToDevice(t: Torrent) {
+  const [target, setTarget] = useState<{ file?: TorrentFile } | null>(null)
+  const save = (file?: TorrentFile) => {
+    if (!inHomeScreenApp()) return window.location.assign(file ? fileHref(t, file) : zipHref(t))
+    setTarget({ file })
+  }
+  const sheet = target && <SafariSaveSheet t={t} file={target.file} onClose={() => setTarget(null)} />
+  return { save, sheet }
+}
+
+function SafariSaveSheet({ t, file, onClose }: { t: Torrent; file?: TorrentFile; onClose: () => void }) {
+  const link = useDownloadLink(t.id, file?.index, true)
+  const name = file ? file.name : `${t.name}.zip`
+  const size = file ? file.size : t.files.filter(isDone).reduce((a, f) => a + f.size, 0)
+  const copy = async () => {
+    if (!link.data) return
+    try {
+      await navigator.clipboard.writeText(link.data)
+      toast('Link copied', { description: 'Paste it into Safari to download. It works for 12 hours.', variant: 'success' })
+    } catch {
+      toast('Couldn’t copy the link', { variant: 'danger' })
+    }
+  }
+  return (
+    <Modal.Backdrop isOpen onOpenChange={(o) => !o && onClose()}>
+      <Modal.Container>
+        <Modal.Dialog className="sm:max-w-md">
+          <Modal.CloseTrigger />
+          <Modal.Header className="pr-10">
+            <Modal.Icon className="bg-accent-soft text-accent-soft-foreground">
+              <MonitorDown className="size-5" />
+            </Modal.Icon>
+            <Modal.Heading>Save to this device</Modal.Heading>
+          </Modal.Header>
+          <Modal.Body className="space-y-3">
+            <p className="break-all text-sm font-medium">
+              {name} <span className="font-normal text-muted">· {bytes(size)}</span>
+            </p>
+            <p className="text-sm text-muted">
+              The home-screen app can’t show downloads, so this one goes through Safari: it shows the progress and saves the file to Files › Downloads.
+            </p>
+            {link.error && <p className="text-sm text-danger">{link.error.message}</p>}
+          </Modal.Body>
+          <Modal.Footer className="flex-wrap">
+            <Button variant="secondary" isDisabled={!link.data} onPress={copy}>
+              <Copy className="size-4" /> Copy link
+            </Button>
+            <a
+              href={link.data}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-disabled={!link.data}
+              onClick={(e) => (link.data ? onClose() : e.preventDefault())}
+              className={cn(buttonVariants({ variant: 'primary' }), !link.data && 'pointer-events-none opacity-50')}
+            >
+              <Download className="size-4" /> Download with Safari
+            </a>
+          </Modal.Footer>
+        </Modal.Dialog>
+      </Modal.Container>
+    </Modal.Backdrop>
+  )
+}
 
 function SaveButton({ t }: { t: Torrent }) {
+  const { save, sheet } = useSaveToDevice(t)
   const done = t.files.filter(isDone)
   if (t.status !== 'completed' || done.length === 0) return null
   const one = done.length === 1 ? done[0] : undefined
   return (
-    <Tooltip delay={300}>
-      <Button
-        isIconOnly
-        size="sm"
-        variant="secondary"
-        aria-label={one ? `Save ${one.name} to this device` : 'Save all files to this device as a zip'}
-        onPress={() => saveToDevice(one ? fileHref(t, one) : zipHref(t))}
-      >
-        <MonitorDown className="size-4" />
-      </Button>
-      <Tooltip.Content>{one ? 'Save to this device' : `Save all ${done.length} files to this device (.zip)`}</Tooltip.Content>
-    </Tooltip>
+    <>
+      <Tooltip delay={300}>
+        <Button
+          isIconOnly
+          size="sm"
+          variant="secondary"
+          aria-label={one ? `Save ${one.name} to this device` : 'Save all files to this device as a zip'}
+          onPress={() => save(one)}
+        >
+          <MonitorDown className="size-4" />
+        </Button>
+        <Tooltip.Content>{one ? 'Save to this device' : `Save all ${done.length} files to this device (.zip)`}</Tooltip.Content>
+      </Tooltip>
+      {sheet}
+    </>
   )
 }
 
 function FilesDialog({ t, isOpen, onOpenChange }: { t: Torrent; isOpen: boolean; onOpenChange: (o: boolean) => void }) {
   const select = useSelectFiles()
   const navigate = useNavigate()
+  const { save, sheet } = useSaveToDevice(t)
   const saved = t.files.filter((f) => f.selected).map((f) => String(f.index))
   // Mounted only while open (see TorrentRow), so this initializes fresh each time.
   const [sel, setSel] = useState<string[]>(saved)
@@ -122,7 +200,7 @@ function FilesDialog({ t, isOpen, onOpenChange }: { t: Torrent; isOpen: boolean;
             </Button>
           )}
           {finished && (
-            <Button isIconOnly size="sm" variant="ghost" aria-label={`Save ${f.name} to this device`} onPress={() => saveToDevice(fileHref(t, f))}>
+            <Button isIconOnly size="sm" variant="ghost" aria-label={`Save ${f.name} to this device`} onPress={() => save(f)}>
               <MonitorDown className="size-4" />
             </Button>
           )}
@@ -180,7 +258,7 @@ function FilesDialog({ t, isOpen, onOpenChange }: { t: Torrent; isOpen: boolean;
           </Modal.Body>
           <Modal.Footer className="flex-wrap">
             {done.length > 1 && (
-              <Button variant="secondary" className="mr-auto" onPress={() => saveToDevice(zipHref(t))}>
+              <Button variant="secondary" className="mr-auto" onPress={() => save()}>
                 <FileArchive className="size-4" />
                 Save all as .zip
               </Button>
@@ -197,6 +275,7 @@ function FilesDialog({ t, isOpen, onOpenChange }: { t: Torrent; isOpen: boolean;
               </Button>
             )}
           </Modal.Footer>
+          {sheet}
         </Modal.Dialog>
       </Modal.Container>
     </Modal.Backdrop>

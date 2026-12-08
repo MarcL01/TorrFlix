@@ -143,6 +143,18 @@
         ],
         "type": "object"
       },
+      "DownloadLink": {
+        "additionalProperties": false,
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
+      },
       "Episode": {
         "additionalProperties": false,
         "properties": {
@@ -3984,6 +3996,62 @@
           }
         },
         "summary": "Torrent with files",
+        "tags": [
+          "torrents"
+        ]
+      }
+    },
+    "/api/torrents/{id}/download-link": {
+      "post": {
+        "operationId": "download-link",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "File index; -1 for every finished file as a zip",
+            "explode": false,
+            "in": "query",
+            "name": "file",
+            "schema": {
+              "default": -1,
+              "description": "File index; -1 for every finished file as a zip",
+              "format": "int64",
+              "minimum": -1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadLink"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Signed link that saves a file (or all as a zip) without a session cookie",
         "tags": [
           "torrents"
         ]

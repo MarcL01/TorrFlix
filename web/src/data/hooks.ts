@@ -414,6 +414,15 @@ export function useWatchNow() {
   return useQuery({ queryKey: qk.watchNow, queryFn: () => api<MetaItem[]>('GET', '/api/catalog/watch-now') })
 }
 
+/** A signed link that saves a file (or, without one, every finished file as a zip) with no login cookie. */
+export const useDownloadLink = (id: number, file: number | undefined, enabled: boolean) =>
+  useQuery({
+    queryKey: ['download-link', id, file ?? -1],
+    queryFn: () => api<{ url: string }>('POST', `/api/torrents/${id}/download-link?file=${file ?? -1}`).then((r) => r.url),
+    enabled,
+    staleTime: 60 * 60_000, // signed for 12 hours
+  })
+
 /** Removed downloads whose files were kept on disk. */
 export const useKept = () => useQuery({ queryKey: qk.kept, queryFn: () => api<KeptDownload[]>('GET', '/api/kept') })
 

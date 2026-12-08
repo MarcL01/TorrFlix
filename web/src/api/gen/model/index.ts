@@ -17,6 +17,8 @@ export * from './deleteKeptParams';
 export * from './deleteTorrentParams';
 export * from './dirCheck';
 export * from './dirCheckInput';
+export * from './downloadLink';
+export * from './downloadLinkParams';
 export * from './episode';
 export * from './errorDetail';
 export * from './errorModel';
