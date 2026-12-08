@@ -8,6 +8,7 @@ import { titleHref } from '@/lib/media'
 import { ErrorState } from '@/components/States'
 import { Rail } from '@/components/Rail'
 import { useHeroTrailer } from '@/components/Trailer'
+import { ImdbLink } from '@/components/ImdbLink'
 import { cn } from '@/lib/format'
 import { useHome, useTorrents } from '@/data/hooks'
 import type { MetaItem } from '@/data/types'
@@ -28,9 +29,9 @@ function Billboard({ item }: { item: MetaItem }) {
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-medium text-white/85 [animation-delay:120ms] animate-fade-up">
           {item.rating != null && (
-            <span className="inline-flex items-center gap-1 font-bold text-success">
+            <ImdbLink imdbId={item.imdbId} className="inline-flex items-center gap-1 font-bold text-success">
               <Star className="size-4 fill-current" /> {item.rating.toFixed(1)}
-            </span>
+            </ImdbLink>
           )}
           {item.year && <span>{item.year}</span>}
           <span className="rounded border border-white/40 px-1.5 text-xs uppercase tracking-wider">

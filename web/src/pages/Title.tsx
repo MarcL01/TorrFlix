@@ -11,6 +11,7 @@ import { agoLong, cn, eta, pct } from '@/lib/format'
 import { bestRelease, episodeLabel, nextEpisode, watchHref } from '@/lib/media'
 import { Marquee } from '@/components/Marquee'
 import { useHeroTrailer } from '@/components/Trailer'
+import { ImdbLink } from '@/components/ImdbLink'
 
 /** How far into an entry, 0..1 (a finished one counts as whole). */
 const progressOf = (e?: LibraryEntry) => (!e ? 0 : e.finished ? 1 : e.durationSec > 0 ? Math.min(1, e.positionSec / e.durationSec) : 0)
@@ -209,9 +210,9 @@ export default function TitlePage() {
           <TitleLogo src={d.logo} name={d.name} className="animate-fade-up" />
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm font-medium text-white/85">
             {d.rating != null && (
-              <span className="inline-flex items-center gap-1 font-bold text-success">
+              <ImdbLink imdbId={d.imdbId} className="inline-flex items-center gap-1 font-bold text-success">
                 <Star className="size-4 fill-current" /> {d.rating.toFixed(1)}
-              </span>
+              </ImdbLink>
             )}
             {d.year && <span>{d.year}</span>}
             {d.runtime && <span>{d.runtime}</span>}

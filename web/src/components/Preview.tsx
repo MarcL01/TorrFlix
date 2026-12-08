@@ -5,6 +5,7 @@ import { Link, useNavigate } from 'react-router'
 import type { MetaItem } from '@/data/types'
 import { titleHref } from '@/lib/media'
 import { Artwork } from './Artwork'
+import { ImdbLink } from './ImdbLink'
 import { Marquee } from './Marquee'
 import { previewOpened, RoundButton, Trailer } from './Trailer'
 import type { TrailerPhase } from './Trailer'
@@ -89,10 +90,10 @@ export function HoverPreview({ item, anchor, onClose }: { item: MetaItem; anchor
         <Marquee className="text-base font-bold text-white">{item.name}</Marquee>
         <div className="flex items-center gap-2 text-xs font-medium text-white/75">
           {item.rating != null && (
-            <span className="inline-flex items-center gap-0.5 font-bold text-success">
+            <ImdbLink imdbId={item.imdbId} className="inline-flex items-center gap-0.5 font-bold text-success">
               <Star className="size-3 fill-current" />
               {item.rating.toFixed(1)}
-            </span>
+            </ImdbLink>
           )}
           {item.year && <span>{item.year}</span>}
           <span className="rounded border border-white/40 px-1 text-[10px] uppercase tracking-wide">{item.type === 'series' ? 'Series' : 'Film'}</span>

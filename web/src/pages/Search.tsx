@@ -14,6 +14,7 @@ import { agoLong, cn } from '@/lib/format'
 import { parseMagnet } from '@/lib/magnet'
 import { isTV } from '@/lib/tv'
 import { TvKeyboard } from '@/components/TvKeyboard'
+import { ImdbLink } from '@/components/ImdbLink'
 import { SuggestionList, suggestionText, useSuggestions } from '@/components/Suggestions'
 
 type Filter = 'all' | MetaType
@@ -52,9 +53,9 @@ function TitleBlock({ t }: { t: TitleGroup }) {
             <div className="flex flex-wrap items-center gap-x-3 text-sm text-muted">
               {t.year && <span>{t.year}</span>}
               {t.rating != null && (
-                <span className="inline-flex items-center gap-1 font-semibold text-warning">
+                <ImdbLink imdbId={t.imdbId} className="inline-flex items-center gap-1 font-semibold text-warning">
                   <Star className="size-3.5 fill-current" /> {t.rating.toFixed(1)}
-                </span>
+                </ImdbLink>
               )}
               {t.genres.length > 0 && <span>{t.genres.slice(0, 3).join(' • ')}</span>}
               <span className="font-medium text-foreground/70">

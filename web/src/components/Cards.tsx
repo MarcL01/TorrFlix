@@ -9,6 +9,7 @@ import { ProgressRing } from './DownloadButton'
 import { Marquee } from '@/components/Marquee'
 import { canHover, useAutoplayTrailers } from '@/lib/trailer'
 import { HoverPreview } from './Preview'
+import { ImdbLink } from './ImdbLink'
 
 /**
  * Portrait poster with a Netflix-style delayed hover lift: the card grows,
@@ -75,10 +76,10 @@ export function PosterCard({ item, torrent, className }: { item: MetaItem; torre
             <p className="line-clamp-2 text-sm font-bold leading-tight text-white">{item.name}</p>
             <div className="flex items-center gap-2 text-[11px] font-medium text-white/75">
               {item.rating != null && (
-                <span className="inline-flex items-center gap-0.5 text-warning">
+                <ImdbLink inLink imdbId={item.imdbId} className="inline-flex items-center gap-0.5 text-warning">
                   <Star className="size-3 fill-current" />
                   {item.rating.toFixed(1)}
-                </span>
+                </ImdbLink>
               )}
               {item.year && <span>{item.year}</span>}
               <span className="rounded border border-white/30 px-1 text-[10px] uppercase tracking-wide">
