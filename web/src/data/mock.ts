@@ -95,7 +95,8 @@ function releasesFor(item: MetaItem, season?: number, episode?: number): Release
       indexer: ix.name,
       title: `${safe}.${tag}.${q.resolution}.${q.source.replace(' ', '.')}.${q.audio.replace(/ /g, '.')}.${q.codec}-${['FLUX', 'NTb', 'SPARKS', 'RARBG', 'GalaxyRG', 'YIFY'][i % 6]}`,
       size: Math.round((q.resolution === '2160p' ? 18 : q.resolution === '1080p' ? 6 : 1.6) * 1024 ** 3 * (0.7 + ((h >>> i) % 60) / 100) / (item.type === 'series' && episode ? 8 : 1)),
-      seeders: q.lowQuality ? 4 : 30 + ((h >>> (i + 2)) % 1800),
+      // CAMs are thin; the last source is sometimes an old upload that is dead (0) or nearly (2).
+      seeders: q.lowQuality ? 4 : i === n - 1 && h % 3 !== 2 ? (h % 3) * 2 : 30 + ((h >>> (i + 2)) % 1800),
       leechers: (h >>> (i + 3)) % 140,
       publishDate: new Date(Date.now() - ((h >>> i) % 900) * 86400_000).toISOString(),
       infoHash: guid,
