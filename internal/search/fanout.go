@@ -23,9 +23,23 @@ var (
 	// stragglerWait is how much longer the others are waited for once one
 	// indexer has answered with results.
 	stragglerWait = 10 * time.Second
-	// fanout caps the indexer searches running at once.
-	fanout = 16
+	// indexerSlots caps the indexer searches running at once, across every
+	// search (stragglers included), so repeated searches don't pile up.
+	indexerSlots = make(chan struct{}, 16)
 )
+
+// withSlot runs fn once one of indexerSlots is free (or fails with ctx).
+func withSlot[T any](ctx context.Context, fn func() (T, error)) (T, error) {
+	slots := indexerSlots
+	select {
+	case slots <- struct{}{}:
+	case <-ctx.Done():
+		var zero T
+		return zero, ctx.Err()
+	}
+	defer func() { <-slots }()
+	return fn()
+}
 
 // askFn searches one indexer.
 type askFn func(ctx context.Context, indexer int) ([]prowlarr.Result, error)
@@ -40,10 +54,10 @@ type fanned struct {
 
 // askEach asks every indexer at once and returns when all have answered,
 // stragglerWait after the first one with results, or when ctx ends. The
-// stragglers keep going (detached from ctx, up to indexerTimeout); once they
-// are done, finish gets everything that was found and whether any indexer
-// answered at all, if Pending was not empty.
-func askEach(ctx context.Context, ids []int, ask askFn, finish func(all []prowlarr.Result, ok bool)) fanned {
+// stragglers keep going (detached from ctx, up to indexerTimeout); if
+// Pending was not empty, finish gets the whole answer once they are done
+// (with no Pending).
+func askEach(ctx context.Context, ids []int, ask askFn, finish func(final fanned)) fanned {
 	type answer struct {
 		id  int
 		res []prowlarr.Result
@@ -51,11 +65,8 @@ func askEach(ctx context.Context, ids []int, ask askFn, finish func(all []prowla
 	}
 	bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), indexerTimeout)
 	answers := make(chan answer, len(ids))
-	slots := make(chan struct{}, fanout)
 	for _, id := range ids {
 		go func() {
-			slots <- struct{}{}
-			defer func() { <-slots }()
 			res, err := ask(bg, id)
 			answers <- answer{id, res, err}
 		}()
@@ -97,17 +108,22 @@ wait:
 	}
 	go func() {
 		defer cancel()
-		all, ok := append([]prowlarr.Result(nil), out.Results...), out.OK
+		final := fanned{Results: append([]prowlarr.Result(nil), out.Results...), Failed: map[int]error{}, OK: out.OK}
+		for id, err := range out.Failed {
+			final.Failed[id] = err
+		}
 		for len(got) < len(ids) {
 			a := <-answers
 			got[a.id] = a
-			if a.err == nil {
-				ok = true
-				all = append(all, a.res...)
+			if a.err != nil {
+				final.Failed[a.id] = a.err
+				continue
 			}
+			final.OK = true
+			final.Results = append(final.Results, a.res...)
 		}
 		if finish != nil {
-			finish(all, ok)
+			finish(final)
 		}
 	}()
 	return out

@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	"github.com/torrflix/torrflix/internal/dto"
 	"github.com/torrflix/torrflix/internal/events"
 	"github.com/torrflix/torrflix/internal/meta"
@@ -26,6 +28,10 @@ var ErrNotConfigured = errors.New("Prowlarr is not configured")
 
 // ErrReleaseExpired means a release guid is no longer in the recent-results cache.
 var ErrReleaseExpired = errors.New("release is no longer cached; search again")
+
+// ErrNoIndexerAnswered means every indexer timed out; the error wrapping it
+// says how long they were given ("no indexer answered within 1m30s").
+var ErrNoIndexerAnswered = errors.New("no indexer answered")
 
 // Status is the last known Prowlarr connection state.
 type Status struct {
@@ -44,10 +50,22 @@ type Service struct {
 	// Cache saves Prowlarr's answers (nil: every search asks Prowlarr).
 	Cache *ResultCache
 
-	mu     sync.Mutex
-	status Status
-	recent map[string]recentEntry
+	// flights joins a search of one indexer to the same one still running
+	// (a straggler from an earlier search, say) instead of asking again.
+	flights singleflight.Group
+
+	mu           sync.Mutex
+	status       Status
+	recent       map[string]recentEntry
+	recentPruned time.Time
 }
+
+// The recent results Resolve finds releases in: kept recentMaxAge after they
+// were last shown, and at most recentMax of them.
+var (
+	recentMaxAge = 6 * time.Hour
+	recentMax    = 20000
+)
 
 type recentEntry struct {
 	r  prowlarr.Result
@@ -326,8 +344,8 @@ func (s *Service) rawSearch(ctx context.Context, query, kind string, explicit []
 	}
 	key := cacheKey(query, kind, ids)
 	if s.Cache != nil && src != SourceRefresh {
-		if saved, ok := s.Cache.get(key); ok {
-			return s.candidates(saved.Results), asked{At: saved.At, Cached: true}, nil
+		if saved, ok := s.Cache.get(key, src == SourceCache); ok {
+			return s.candidates(saved.Results), asked{At: saved.At, Cached: true, Errors: saved.Errors}, nil
 		}
 	}
 	if src == SourceCache {
@@ -343,14 +361,28 @@ func (s *Service) rawSearch(ctx context.Context, query, kind string, explicit []
 		p.Type, p.Categories = "search", []int{2000, 5000}
 	}
 	ask := func(ctx context.Context, id int) ([]prowlarr.Result, error) {
-		q := p
-		q.IndexerIDs = []int{id}
-		return c.Search(ctx, q)
+		// One indexer's search for these words: joined if already running.
+		ch := s.flights.DoChan(cacheKey(query, kind, []int{id}), func() (any, error) {
+			return withSlot(ctx, func() ([]prowlarr.Result, error) {
+				q := p
+				q.IndexerIDs = []int{id}
+				return c.Search(ctx, q)
+			})
+		})
+		select {
+		case r := <-ch:
+			res, _ := r.Val.([]prowlarr.Result)
+			return res, r.Err
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 	}
-	f := askEach(ctx, ids, ask, func(all []prowlarr.Result, ok bool) {
+	names := s.indexerNames()
+	started := time.Now()
+	f := askEach(ctx, ids, ask, func(final fanned) {
 		// The stragglers are in: save the whole answer for the next time.
-		if ok && s.Cache != nil {
-			s.Cache.put(key, all)
+		if final.OK && s.Cache != nil {
+			s.Cache.put(key, started, final.Results, indexerErrors(ids, final, names))
 		}
 	})
 	if !f.OK {
@@ -367,21 +399,25 @@ func (s *Service) rawSearch(ctx context.Context, query, kind string, explicit []
 		return nil, asked{}, err
 	}
 	s.setStatus(true, "", nil)
-	at := time.Now()
+	got := asked{At: time.Now(), Errors: indexerErrors(ids, f, names)}
 	if s.Cache != nil {
-		at = s.Cache.put(key, f.Results)
+		got.At = s.Cache.put(key, started, f.Results, got.Errors)
 	}
-	names := s.indexerNames()
-	got := asked{At: at}
+	return s.candidates(f.Results), got, nil
+}
+
+// indexerErrors lists, for the page, the indexers that gave nothing in f.
+func indexerErrors(ids []int, f fanned, names map[int]string) []dto.IndexerError {
+	var out []dto.IndexerError
 	for _, id := range ids {
 		if err, ok := f.Failed[id]; ok {
-			got.Errors = append(got.Errors, dto.IndexerError{Indexer: names[id], Error: indexerProblem(err)})
+			out = append(out, dto.IndexerError{Indexer: names[id], Error: indexerProblem(err)})
 		}
 	}
 	for _, id := range f.Pending {
-		got.Errors = append(got.Errors, dto.IndexerError{Indexer: names[id], Error: "still searching; its results will be here next time"})
+		out = append(out, dto.IndexerError{Indexer: names[id], Error: "still searching; its results will be here next time"})
 	}
-	return s.candidates(f.Results), got, nil
+	return out
 }
 
 // allFailed is the error of a search no indexer answered: Prowlarr's own
@@ -399,7 +435,7 @@ func allFailed(ids []int, failed map[int]error) error {
 		}
 	}
 	if timeouts == len(ids) {
-		return fmt.Errorf("no indexer answered within %s", indexerTimeout)
+		return fmt.Errorf("%w within %s", ErrNoIndexerAnswered, indexerTimeout)
 	}
 	return first
 }
@@ -411,7 +447,7 @@ func reachable(err error) bool {
 	if errors.As(err, &he) {
 		return he.Status != 401 && he.Status != 403 && he.Status != 404
 	}
-	return strings.HasPrefix(err.Error(), "no indexer answered")
+	return errors.Is(err, ErrNoIndexerAnswered)
 }
 
 // indexerNames maps Prowlarr indexer ids to their names.
@@ -427,24 +463,17 @@ func (s *Service) indexerNames() map[int]string {
 func (s *Service) candidates(res []prowlarr.Result) []meta.Candidate {
 	seen := map[string]int{}
 	var out []meta.Candidate
-	s.mu.Lock()
-	if len(s.recent) > 5000 {
-		cut := time.Now().Add(-30 * time.Minute)
-		for k, v := range s.recent {
-			if v.at.Before(cut) {
-				delete(s.recent, k)
-			}
-		}
-	}
-	s.mu.Unlock()
+	var torrents []prowlarr.Result
 	for _, r := range res {
 		if r.Protocol != "" && !strings.EqualFold(r.Protocol, "torrent") {
 			continue
 		}
+		torrents = append(torrents, r)
 		pi := release.Parse(r.Title)
+		hash := r.HashHex() // the infoHash, or the magnet's; lowercase hex
 		rel := dto.Release{GUID: r.GUID, IndexerID: r.IndexerID, Indexer: r.Indexer, Title: r.Title, Size: r.Size,
-			Seeders: deref(r.Seeders), Leechers: deref(r.Leechers), InfoHash: strings.ToLower(r.InfoHash),
-			HasMagnet: strings.HasPrefix(r.MagnetURL, "magnet:") || len(r.InfoHash) == 40,
+			Seeders: deref(r.Seeders), Leechers: deref(r.Leechers), InfoHash: hash,
+			HasMagnet: strings.HasPrefix(strings.ToLower(r.MagnetURL), "magnet:") || hash != "",
 			Quality:   dto.Quality{Resolution: pi.Resolution, Source: pi.Source, Codec: pi.Codec, HDR: pi.HDR, Audio: pi.Audio, LowQuality: pi.LowQuality},
 			IsPack:    pi.IsPack, State: "none"}
 		if !r.PublishDate.IsZero() {
@@ -463,19 +492,79 @@ func (s *Service) candidates(res []prowlarr.Result) []meta.Candidate {
 		if key == "" {
 			key = fmt.Sprintf("%s|%d", release.NormalizeTitle(r.Title), r.Size)
 		}
+		c := meta.Candidate{Release: rel, Parsed: pi, IMDbID: imdbOf(r)}
 		if i, ok := seen[key]; ok {
-			if rel.Seeders > out[i].Release.Seeders {
-				out[i] = meta.Candidate{Release: rel, Parsed: pi, IMDbID: imdbOf(r)}
-			}
+			out[i] = merged(out[i], c)
 		} else {
 			seen[key] = len(out)
-			out = append(out, meta.Candidate{Release: rel, Parsed: pi, IMDbID: imdbOf(r)})
+			out = append(out, c)
 		}
-		s.mu.Lock()
-		s.recent[recentKey(r.IndexerID, r.GUID)] = recentEntry{r, time.Now()}
-		s.mu.Unlock()
 	}
+	s.remember(torrents)
 	return out
+}
+
+// merged is one release two indexers listed: the better-seeded copy, with
+// what it lacks (the IMDb id, say) taken from the other.
+func merged(a, b meta.Candidate) meta.Candidate {
+	if b.Release.Seeders > a.Release.Seeders {
+		a, b = b, a
+	}
+	if a.IMDbID == "" {
+		a.IMDbID = b.IMDbID
+	}
+	r, o := &a.Release, b.Release
+	if r.PublishDate == nil {
+		r.PublishDate = o.PublishDate
+	}
+	if r.Season == nil {
+		r.Season = o.Season
+	}
+	if r.Episode == nil {
+		r.Episode = o.Episode
+	}
+	r.HasMagnet = r.HasMagnet || o.HasMagnet
+	q := &r.Quality
+	fill := func(to *string, from string) {
+		if *to == "" {
+			*to = from
+		}
+	}
+	fill(&q.Resolution, o.Quality.Resolution)
+	fill(&q.Source, o.Quality.Source)
+	fill(&q.Codec, o.Quality.Codec)
+	fill(&q.HDR, o.Quality.HDR)
+	fill(&q.Audio, o.Quality.Audio)
+	return a
+}
+
+// remember keeps results for Resolve: refreshed when shown again, dropped
+// recentMaxAge after, and the oldest dropped past recentMax.
+func (s *Service) remember(res []prowlarr.Result) {
+	now := time.Now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, r := range res {
+		s.recent[recentKey(r.IndexerID, r.GUID)] = recentEntry{r, now}
+	}
+	if now.Sub(s.recentPruned) > time.Minute || len(s.recent) > recentMax {
+		s.recentPruned = now
+		for k, e := range s.recent {
+			if now.Sub(e.at) > recentMaxAge {
+				delete(s.recent, k)
+			}
+		}
+	}
+	if over := len(s.recent) - recentMax; over > 0 {
+		keys := make([]string, 0, len(s.recent))
+		for k := range s.recent {
+			keys = append(keys, k)
+		}
+		sort.Slice(keys, func(i, j int) bool { return s.recent[keys[i]].at.Before(s.recent[keys[j]].at) })
+		for _, k := range keys[:over] {
+			delete(s.recent, k)
+		}
+	}
 }
 
 func recentKey(indexer int, guid string) string { return fmt.Sprintf("%d|%s", indexer, guid) }
@@ -545,50 +634,37 @@ func (s *Service) TitleReleases(ctx context.Context, typ, imdb string, season, e
 	if err != nil {
 		return dto.SearchResult{}, err
 	}
-	want := release.NormalizeTitle(d.Name)
 	var kept []meta.Candidate
 	for _, c := range cands {
 		if c.IMDbID != "" && c.IMDbID != imdb {
 			continue
 		}
 		if c.IMDbID == "" {
-			got := release.NormalizeTitle(c.Parsed.Title)
-			if got != want {
+			if !release.SameTitle(c.Parsed.Title, d.Name) {
 				continue
 			}
 			if typ == "movie" && d.Year != nil && c.Parsed.Year != 0 && abs(c.Parsed.Year-*d.Year) > 1 {
 				continue
 			}
 		}
-		if typ == "series" {
-			p := c.Parsed
-			switch {
-			case season > 0 && episode > 0:
-				if !((p.Season == season && p.Episode == episode) || (p.IsPack && (p.Season == season || p.Season == 0))) {
-					continue
-				}
-			case season > 0:
-				if p.Season != season {
-					continue
-				}
-			}
+		// Episodes of the season (or the episode), and the packs holding it.
+		if typ == "series" && !c.Parsed.Covers(season, episode) {
+			continue
 		}
-		c.IMDbID = imdb
 		kept = append(kept, c)
 	}
-	titles, unmatched := s.Meta.Group(ctx, kept, kind)
-	if len(titles) == 0 {
-		titles = []dto.TitleGroup{}
+	// One card, the resolved title's: no grouping or lookups needed.
+	titles := []dto.TitleGroup{}
+	if len(kept) > 0 {
+		genres := d.Genres
+		if genres == nil {
+			genres = []string{}
+		}
+		titles = append(titles, dto.TitleGroup{Key: imdb, IMDbID: imdb, Type: typ, Name: d.Name, Year: d.Year,
+			Poster: d.Poster, Background: d.Background, Logo: d.Logo, Rating: d.Rating, Genres: genres,
+			Description: d.Description, Releases: meta.Ranked(kept)})
 	}
-	for i := range titles {
-		// Always present art/details from the resolved title.
-		g := titles[i]
-		g.Key, g.IMDbID, g.Type, g.Name, g.Year = imdb, imdb, typ, d.Name, d.Year
-		g.Poster, g.Background, g.Logo, g.Rating = d.Poster, d.Background, d.Logo, d.Rating
-		g.Genres, g.Description = d.Genres, d.Description
-		titles[i] = g
-	}
-	res := dto.SearchResult{Query: query, Titles: titles, Unmatched: unmatched, IndexerErrors: []dto.IndexerError{}}
+	res := dto.SearchResult{Query: query, Titles: titles, Unmatched: []dto.Release{}, IndexerErrors: []dto.IndexerError{}}
 	got.apply(&res)
 	s.JoinState(ctx, &res)
 	res.TookMs = time.Since(start).Milliseconds()

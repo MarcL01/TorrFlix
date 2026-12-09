@@ -2,9 +2,11 @@ package meta
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/torrflix/torrflix/internal/dto"
@@ -83,5 +85,56 @@ func TestGroup(t *testing.T) {
 	}
 	if len(unmatched) != 1 || unmatched[0].GUID != "Lonely.Thing.2018.1080p.WEB-DL-F" {
 		t.Fatalf("unmatched: %+v", unmatched)
+	}
+}
+
+func TestGroupLooksUpEachIDOnce(t *testing.T) {
+	d, err := store.OpenTemp(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	var mu sync.Mutex
+	asked := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		asked[r.URL.Path]++
+		mu.Unlock()
+		if r.URL.Path == "/meta/series/tt0108778.json" {
+			w.Write([]byte(`{"meta":{"id":"tt0108778","type":"series","name":"Friends","releaseInfo":"1994-2004"}}`))
+			return
+		}
+		http.NotFound(w, r) // Cinemeta knows tt0108778 only as a series
+	}))
+	t.Cleanup(srv.Close)
+	s := New(d, settings.New(d), "test", t.TempDir())
+	s.CinemetaBase = srv.URL
+
+	// Names that read as movies: each release would ask /meta/movie first.
+	var cands []Candidate
+	for i := range 12 {
+		cands = append(cands, cand(fmt.Sprintf("Friends.1994.1080p.BluRay.x264-G%d", i), i, "tt0108778"))
+	}
+	for range 2 {
+		titles, _ := s.Group(context.Background(), cands, "all")
+		if len(titles) != 1 || titles[0].Name != "Friends" || titles[0].Type != "series" || len(titles[0].Releases) != 12 {
+			t.Fatalf("titles %+v", titles)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if asked["/meta/movie/tt0108778.json"] != 1 || asked["/meta/series/tt0108778.json"] != 1 {
+		t.Fatalf("lookups %v; want each type asked once over two searches", asked)
+	}
+}
+
+func TestRanked(t *testing.T) {
+	got := Ranked([]Candidate{
+		cand("Film.2020.720p.WEB-DL-A", 10, "tt1"),
+		cand("Film.2020.2160p.BluRay-B", 50, "tt1"),
+		cand("Film.2020.1080p.HDCAM-C", 900, "tt1"),
+	})
+	if len(got) != 3 || got[0].GUID != "Film.2020.2160p.BluRay-B" || got[2].GUID != "Film.2020.1080p.HDCAM-C" {
+		t.Fatalf("%v", got)
 	}
 }

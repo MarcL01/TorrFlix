@@ -82,6 +82,33 @@ func (s *Service) Group(ctx context.Context, cands []Candidate, typeHint string)
 		}
 		lmu.Unlock()
 	}
+	// 2. Details for the ids Prowlarr gave: each id once, a few at a time.
+	known := map[string]dto.TitleGroup{}
+	for _, c := range cands {
+		id := c.IMDbID
+		if id == "" {
+			continue
+		}
+		lmu.Lock()
+		_, seen := known[id]
+		if !seen {
+			known[id] = dto.TitleGroup{}
+		}
+		lmu.Unlock()
+		if seen {
+			continue
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			g := s.titleFor(ctx, id, c)
+			lmu.Lock()
+			known[id] = g
+			lmu.Unlock()
+		}()
+	}
 	wg.Wait()
 
 	parsedGroups := map[string][]Candidate{}
@@ -112,18 +139,7 @@ func (s *Service) Group(ctx context.Context, cands []Candidate, typeHint string)
 			if it != nil {
 				base = fromItem(*it)
 			} else {
-				base = dto.TitleGroup{IMDbID: id, Name: c.Parsed.Title, Genres: []string{}, Type: guessType(c)}
-				if c.Parsed.Year > 0 {
-					y := c.Parsed.Year
-					base.Year = &y
-				}
-				if d, err := s.Detail(ctx, base.Type, id); err == nil {
-					base = fromItem(d.MetaItem)
-				} else if base.Type == "movie" {
-					if d, err := s.Detail(ctx, "series", id); err == nil {
-						base = fromItem(d.MetaItem)
-					}
-				}
+				base = known[id]
 			}
 			base.Key = id
 			add(id, base, c)
@@ -151,20 +167,12 @@ func (s *Service) Group(ctx context.Context, cands []Candidate, typeHint string)
 	}
 
 	scores := map[string]float64{}
-	pmap := map[string]release.Info{}
-	for _, c := range cands {
-		pmap[c.Release.GUID+"|"+fmt.Sprint(c.Release.IndexerID)] = c.Parsed
-	}
 	out := make([]dto.TitleGroup, 0, len(groups))
 	for _, key := range order {
 		g := groups[key]
-		sort.SliceStable(g.g.Releases, func(i, j int) bool {
-			a, b := g.g.Releases[i], g.g.Releases[j]
-			return Score(a, pmap[a.GUID+"|"+fmt.Sprint(a.IndexerID)]) > Score(b, pmap[b.GUID+"|"+fmt.Sprint(b.IndexerID)])
-		})
+		sortByScore(g.g.Releases)
 		if len(g.g.Releases) > 0 {
-			r := g.g.Releases[0]
-			scores[key] = Score(r, pmap[r.GUID+"|"+fmt.Sprint(r.IndexerID)])
+			scores[key] = ScoreOf(g.g.Releases[0])
 		}
 		out = append(out, g.g)
 	}
@@ -174,6 +182,40 @@ func (s *Service) Group(ctx context.Context, cands []Candidate, typeHint string)
 	}
 	sort.SliceStable(unmatched, func(i, j int) bool { return unmatched[i].Seeders > unmatched[j].Seeders })
 	return out, unmatched
+}
+
+// titleFor is the card for an IMDb id Prowlarr gave: its details (as the type
+// c's name suggests, else the other type), or what c's name says.
+func (s *Service) titleFor(ctx context.Context, id string, c Candidate) dto.TitleGroup {
+	typ := guessType(c)
+	other := map[string]string{"movie": "series", "series": "movie"}[typ]
+	for _, t := range []string{typ, other} {
+		if d, err := s.Detail(ctx, t, id); err == nil {
+			return fromItem(d.MetaItem)
+		}
+	}
+	base := dto.TitleGroup{IMDbID: id, Name: c.Parsed.Title, Genres: []string{}, Type: typ}
+	if c.Parsed.Year > 0 {
+		y := c.Parsed.Year
+		base.Year = &y
+	}
+	return base
+}
+
+// sortByScore orders releases best first.
+func sortByScore(rs []dto.Release) {
+	sort.SliceStable(rs, func(i, j int) bool { return ScoreOf(rs[i]) > ScoreOf(rs[j]) })
+}
+
+// Ranked is cands' releases, best first: the sources of one known title,
+// with no grouping or lookups.
+func Ranked(cands []Candidate) []dto.Release {
+	out := make([]dto.Release, 0, len(cands))
+	for _, c := range cands {
+		out = append(out, c.Release)
+	}
+	sortByScore(out)
+	return out
 }
 
 func guessType(c Candidate) string {

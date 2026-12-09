@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -49,9 +50,9 @@ func TestAskEachDoesNotWaitForASlowIndexer(t *testing.T) {
 	start := time.Now()
 	f := askEach(context.Background(), []int{1, 2, 3},
 		fakeIndexers(map[int]time.Duration{2: 1500 * time.Millisecond}, map[int]error{3: errors.New("HTTP 500")}),
-		func(all []prowlarr.Result, ok bool) {
-			if ok {
-				finished <- all
+		func(final fanned) {
+			if final.OK && final.Failed[3] != nil && len(final.Failed) == 1 && len(final.Pending) == 0 {
+				finished <- final.Results
 			}
 		})
 	if took := time.Since(start); took > time.Second {
@@ -95,7 +96,7 @@ func TestAskEachAllTimingOut(t *testing.T) {
 		t.Fatalf("%+v", f)
 	}
 	err := allFailed(ids, f.Failed)
-	if !strings.HasPrefix(err.Error(), "no indexer answered") || !reachable(err) {
+	if !errors.Is(err, ErrNoIndexerAnswered) || !strings.HasPrefix(err.Error(), "no indexer answered within") || !reachable(err) {
 		t.Fatalf("error %v (reachable=%v)", err, reachable(err))
 	}
 	if msg := indexerProblem(f.Failed[1]); !strings.Contains(msg, "no answer within") {
@@ -114,7 +115,7 @@ func TestAskEachCallerLeavingEarly(t *testing.T) {
 	defer cancel()
 	finished := make(chan bool, 1)
 	f := askEach(ctx, []int{1}, fakeIndexers(map[int]time.Duration{1: 300 * time.Millisecond}, nil),
-		func(all []prowlarr.Result, ok bool) { finished <- ok && len(all) == 1 })
+		func(final fanned) { finished <- final.OK && len(final.Results) == 1 })
 	if f.OK || !slices.Equal(f.Pending, []int{1}) {
 		t.Fatalf("%+v", f)
 	}
@@ -135,8 +136,49 @@ func TestAskEachNothingFoundIsNotSaved(t *testing.T) {
 	defer cancel()
 	finished := make(chan bool, 1)
 	askEach(ctx, []int{1}, fakeIndexers(map[int]time.Duration{1: 200 * time.Millisecond}, map[int]error{1: errors.New("boom")}),
-		func(_ []prowlarr.Result, ok bool) { finished <- ok })
+		func(final fanned) { finished <- final.OK })
 	if ok := <-finished; ok {
 		t.Fatal("a search every indexer failed would be saved as finding nothing")
+	}
+}
+
+func TestWithSlotCapsRequestsAcrossSearches(t *testing.T) {
+	old := indexerSlots
+	indexerSlots = make(chan struct{}, 3)
+	t.Cleanup(func() { indexerSlots = old })
+	var mu sync.Mutex
+	running, peak := 0, 0
+	slow := func(ctx context.Context, id int) ([]prowlarr.Result, error) {
+		return withSlot(ctx, func() ([]prowlarr.Result, error) {
+			mu.Lock()
+			running++
+			peak = max(peak, running)
+			mu.Unlock()
+			time.Sleep(30 * time.Millisecond)
+			mu.Lock()
+			running--
+			mu.Unlock()
+			return []prowlarr.Result{{Title: "x"}}, nil
+		})
+	}
+	var wg sync.WaitGroup
+	for range 4 { // four searches of five indexers each
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			askEach(context.Background(), []int{1, 2, 3, 4, 5}, slow, nil)
+		}()
+	}
+	wg.Wait()
+	if peak > 3 {
+		t.Fatalf("%d indexer requests ran at once; the cap is 3", peak)
+	}
+	// A request waiting for a slot gives up with its context.
+	indexerSlots = make(chan struct{}, 1)
+	indexerSlots <- struct{}{}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if _, err := slow(ctx, 1); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err %v", err)
 	}
 }

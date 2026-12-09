@@ -33,7 +33,8 @@ func (s *Service) tmdbGet(ctx context.Context, key, path string, q url.Values, o
 
 // TMDBArt returns richer art for an IMDb id when a TMDB key is configured.
 func (s *Service) tmdbArt(ctx context.Context, key, typ, imdb string) (tmdbArt, error) {
-	return cached(ctx, s, "tmdb:art:"+imdb, TTLMeta, func(c context.Context) (tmdbArt, error) {
+	// The type is in the key: it picks between a movie and a show sharing the id.
+	return cached(ctx, s, "tmdb:art:v2:"+typ+":"+imdb, TTLMeta, func(c context.Context) (tmdbArt, error) {
 		var find struct {
 			Movie []struct {
 				ID           int    `json:"id"`

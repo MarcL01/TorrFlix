@@ -2,6 +2,9 @@ package meta
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
 	"net/url"
 	"regexp"
 	"sort"
@@ -223,11 +226,28 @@ func (s *Service) Suggest(ctx context.Context, q, typ string, limit int) ([]dto.
 
 // Detail returns full metadata for one title (cached 7d) with optional TMDB enrichment.
 func (s *Service) Detail(ctx context.Context, typ, imdb string) (dto.MetaDetail, error) {
-	d, err := cached(ctx, s, "cinemeta:meta:v2:"+typ+":"+imdb, TTLMeta, func(c context.Context) (dto.MetaDetail, error) {
+	key := "cinemeta:meta:v2:" + typ + ":" + imdb
+	if s.missed(key) {
+		// Not found a moment ago (a wrong-type lookup, say): not asked again,
+		// but a copy saved earlier still serves.
+		if row, ok, _ := s.cache.Get(key); ok {
+			var d dto.MetaDetail
+			if json.Unmarshal(row.Payload, &d) == nil {
+				s.enrichItem(ctx, &d.MetaItem)
+				return d, nil
+			}
+		}
+		return dto.MetaDetail{}, errNotFound
+	}
+	d, err := cached(ctx, s, key, TTLMeta, func(c context.Context) (dto.MetaDetail, error) {
 		var resp struct {
 			Meta cmMeta `json:"meta"`
 		}
 		if err := s.getJSON(c, s.CinemetaBase+"/meta/"+typ+"/"+imdb+".json", nil, &resp); err != nil {
+			var se *statusError
+			if errors.As(err, &se) && se.status == http.StatusNotFound {
+				err = errNotFound
+			}
 			return dto.MetaDetail{}, err
 		}
 		m := resp.Meta
@@ -278,6 +298,9 @@ func (s *Service) Detail(ctx context.Context, typ, imdb string) (dto.MetaDetail,
 		return d, nil
 	})
 	if err != nil {
+		if IsNotFound(err) {
+			s.miss(key)
+		}
 		return d, err
 	}
 	s.enrichItem(ctx, &d.MetaItem)

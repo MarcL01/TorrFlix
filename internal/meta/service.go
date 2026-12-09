@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sync"
 	"time"
 
 	"golang.org/x/sync/singleflight"
@@ -32,6 +33,11 @@ type Service struct {
 	ua       string
 	sf       singleflight.Group
 
+	// misses are titles recently not found (key → until when), so a
+	// wrong-type lookup isn't repeated for every release.
+	missMu sync.Mutex
+	misses map[string]time.Time
+
 	// Base URLs (overridable in tests).
 	CinemetaBase string
 	TMDBBase     string
@@ -39,7 +45,8 @@ type Service struct {
 
 	// ImgDir is the on-disk image proxy cache (data_dir/imgcache).
 	ImgDir string
-	// ExtraImageHosts are additionally allowlisted hosts (e.g. the Prowlarr host).
+	// ExtraImageHost returns the Prowlarr base URL ("http://host:9696", with
+	// any base path; "" when none is set), whose images the proxy also allows.
 	ExtraImageHost func(ctx context.Context) string
 }
 
@@ -71,9 +78,49 @@ func (s *Service) getJSON(ctx context.Context, url string, hdr map[string]string
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
 		io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-		return fmt.Errorf("%s: HTTP %d", req.URL.Host, resp.StatusCode)
+		return &statusError{host: req.URL.Host, status: resp.StatusCode}
 	}
 	return json.NewDecoder(io.LimitReader(resp.Body, 32<<20)).Decode(out)
+}
+
+// statusError is a non-2xx answer from a metadata provider.
+type statusError struct {
+	host   string
+	status int
+}
+
+func (e *statusError) Error() string { return fmt.Sprintf("%s: HTTP %d", e.host, e.status) }
+
+// missTTL is how long a title a provider doesn't know is not asked for again.
+const missTTL = 10 * time.Minute
+
+// missed reports whether key was recently not found.
+func (s *Service) missed(key string) bool {
+	s.missMu.Lock()
+	defer s.missMu.Unlock()
+	until, ok := s.misses[key]
+	return ok && time.Now().Before(until)
+}
+
+// miss remembers that key was not found, for missTTL.
+func (s *Service) miss(key string) {
+	s.missMu.Lock()
+	defer s.missMu.Unlock()
+	now := time.Now()
+	if s.misses == nil {
+		s.misses = map[string]time.Time{}
+	}
+	if len(s.misses) >= 1000 {
+		for k, until := range s.misses {
+			if now.After(until) {
+				delete(s.misses, k)
+			}
+		}
+		if len(s.misses) >= 1000 {
+			clear(s.misses)
+		}
+	}
+	s.misses[key] = now.Add(missTTL)
 }
 
 // cached loads key from the DB cache or computes it (deduplicating concurrent calls).
