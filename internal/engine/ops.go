@@ -44,7 +44,7 @@ func ParseMagnet(s string) (magnet, infoHash, name string, err error) {
 	}
 	m, err := metainfo.ParseMagnetUri(s)
 	if err != nil {
-		return "", "", "", fmt.Errorf("invalid magnet link: %w", err)
+		return "", "", "", fmt.Errorf("%w: %w", ErrBadMagnet, err)
 	}
 	return s, m.InfoHash.HexString(), m.DisplayName, nil
 }
@@ -80,7 +80,11 @@ func (e *Engine) Add(ctx context.Context, r AddRequest) (*store.Torrent, error) 
 			}
 		}
 		_ = e.set(existing.ID, func(t *store.Torrent) { t.LastAccessedAt = time.Now() })
-		return e.db.Torrents.Get(existing.ID)
+		row, err := e.db.Torrents.Get(existing.ID)
+		if err == nil {
+			e.unkeep(row.InfoHash, row.SaveDir) // its files are the torrent's again
+		}
+		return row, err
 	}
 	if !store.IsNotFound(err) {
 		return nil, err
@@ -147,6 +151,10 @@ func (e *Engine) activate(ctx context.Context, id int) error {
 		return ErrNotFound
 	}
 	e.mu.Lock()
+	if e.moving[id] {
+		e.mu.Unlock()
+		return ErrMoving
+	}
 	if e.suspended || e.cl == nil {
 		e.mu.Unlock()
 		_ = e.setStatus(id, "waiting_interface")
@@ -173,10 +181,14 @@ func (e *Engine) activate(ctx context.Context, id int) error {
 	}
 	h := newHandle(id, t, string(row.Mode))
 	e.mu.Lock()
-	if old, ok := e.handles[id]; ok { // lost a race
+	if _, ok := e.handles[id]; ok { // lost a race (the client returned the same torrent)
 		e.mu.Unlock()
-		_ = old
 		return nil
+	}
+	if e.moving[id] { // its files started moving meanwhile
+		e.mu.Unlock()
+		t.Drop()
+		return ErrMoving
 	}
 	e.handles[id] = h
 	e.mu.Unlock()
@@ -204,7 +216,9 @@ func (e *Engine) awaitInfo(h *handle) {
 }
 
 func (e *Engine) fail(h *handle, msg string) {
-	e.dropHandle(h.id)
+	if !e.dropThis(h) {
+		return // an old handle (the client was restarted, or the torrent paused): not its business any more
+	}
 	ctx := e.ctx
 	_ = e.setState(h.id, "error", msg)
 	e.emitUpdated(ctx, h.id)
@@ -212,6 +226,9 @@ func (e *Engine) fail(h *handle, msg string) {
 
 // onInfo runs once metadata is known: persists files, applies priorities, saves the .torrent.
 func (e *Engine) onInfo(h *handle) {
+	if !e.isLive(h) {
+		return
+	}
 	ctx := e.ctx
 	t := h.t
 	info := t.Info()
@@ -285,19 +302,45 @@ func anySelected(m map[int]int) bool {
 	return false
 }
 
-// dropHandle removes the live handle (never leaves the torrent seeding).
+// dropHandle removes the torrent's live handle, whichever it is (never leaves
+// the torrent seeding).
 func (e *Engine) dropHandle(id int) {
 	e.mu.Lock()
 	h := e.handles[id]
 	delete(e.handles, id)
 	e.mu.Unlock()
+	e.release(h)
+}
+
+// dropThis removes h if it still is its torrent's live handle, not one that
+// replaced it since; it reports whether it was.
+func (e *Engine) dropThis(h *handle) bool {
+	e.mu.Lock()
+	if e.handles[h.id] != h {
+		e.mu.Unlock()
+		return false
+	}
+	delete(e.handles, h.id)
+	e.mu.Unlock()
+	e.release(h)
+	return true
+}
+
+// isLive reports whether h is its torrent's live handle.
+func (e *Engine) isLive(h *handle) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.handles[h.id] == h
+}
+
+func (e *Engine) release(h *handle) {
 	if h == nil {
 		return
 	}
 	h.closeStop()
 	up := h.uploadedNow()
 	e.uploaded.Add(up)
-	e.log.Info("torrent dropped from swarm", "id", id, "uploaded_bytes", up)
+	e.log.Info("torrent dropped from swarm", "id", h.id, "uploaded_bytes", up)
 	h.t.Drop()
 }
 
@@ -323,6 +366,9 @@ func (e *Engine) Resume(ctx context.Context, id int) error {
 	}
 	if row.Status == "completed" && e.allSelectedDone(ctx, id) {
 		return nil
+	}
+	if e.isMoving(id) {
+		return ErrMoving
 	}
 	if err := e.setState(id, "resolving", ""); err != nil {
 		return err
@@ -366,7 +412,9 @@ func (e *Engine) Promote(ctx context.Context, id int) error {
 		}
 	}
 	if h == nil || h.readers.Load() == 0 {
-		if err := e.relocate(ctx, id); err != nil {
+		// The engine's context: a client going away mustn't stop the move halfway
+		// (it would be undone), shutting down does.
+		if err := e.relocate(e.ctx, id); err != nil {
 			e.log.Warn("move promoted torrent", "id", id, "err", err)
 		}
 	}
@@ -377,34 +425,82 @@ func (e *Engine) Promote(ctx context.Context, id int) error {
 	return nil
 }
 
-// relocate moves a play's data (from plays/<hash>) to the downloads dir and re-adds it.
+// relocate moves a promoted play's data (from plays/<hash>) to the downloads dir and
+// re-adds it when it was active. The row points to the new place only once
+// everything moved; on an error or cancellation nothing did.
 func (e *Engine) relocate(ctx context.Context, id int) error {
 	row, err := e.db.Torrents.Get(id)
-	if err != nil || row.Mode != "download" || row.SaveDir == e.cfg.DownloadsDir {
+	if err != nil || row.Mode != store.ModeDownload || samePath(row.SaveDir, e.cfg.DownloadsDir) {
 		return err
 	}
-	if !strings.HasPrefix(filepath.Clean(row.SaveDir), filepath.Clean(e.playsDir())) {
+	if !within(row.SaveDir, e.playsDir()) {
 		return nil
 	}
-	wasActive := false
+	if !e.beginMove(id) {
+		return nil // already on its way
+	}
 	e.mu.Lock()
-	_, wasActive = e.handles[id]
+	_, wasActive := e.handles[id]
 	e.mu.Unlock()
 	e.dropHandle(id)
-	entries, _ := os.ReadDir(row.SaveDir)
-	for _, ent := range entries {
-		if err := moveTree(filepath.Join(row.SaveDir, ent.Name()), filepath.Join(e.cfg.DownloadsDir, ent.Name())); err != nil {
-			return err
-		}
+	_, err = e.moveOut(ctx, row, false)
+	if err == nil {
+		err = e.set(id, func(t *store.Torrent) { t.SaveDir = e.cfg.DownloadsDir })
 	}
-	_ = os.Remove(row.SaveDir)
-	if err := e.set(id, func(t *store.Torrent) { t.SaveDir = e.cfg.DownloadsDir }); err != nil {
+	e.endMove(id)
+	if err != nil {
+		if wasActive {
+			_ = e.activate(ctx, id) // carry on where it was
+		}
 		return err
 	}
+	if !samePath(row.SaveDir, e.playsDir()) {
+		_ = removeAllRetry(row.SaveDir) // what is left is not the torrent's
+	}
+	e.dirSizes.forget(row.SaveDir)
+	e.cacheUse.reset()
+	e.unkeep(row.InfoHash, e.cfg.DownloadsDir) // its files are the torrent's again
 	if wasActive {
 		return e.activate(ctx, id)
 	}
 	return nil
+}
+
+// relocateLater runs relocate in the background (it may copy a whole film to
+// another disk), off the engine loop; Close cancels it.
+func (e *Engine) relocateLater(id int) {
+	e.mu.Lock()
+	if e.closed {
+		e.mu.Unlock()
+		return
+	}
+	e.wg.Add(1)
+	e.mu.Unlock()
+	go func() {
+		defer e.wg.Done()
+		if err := e.relocate(e.ctx, id); err != nil {
+			e.log.Warn("relocate", "id", id, "err", err)
+			return
+		}
+		e.emitUpdated(e.ctx, id)
+	}()
+}
+
+// beginMove marks a torrent's files as moving; false when they already are.
+func (e *Engine) beginMove(id int) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.moving[id] {
+		return false
+	}
+	e.moving[id] = true
+	return true
+}
+
+func (e *Engine) endMove(id int) {
+	e.mu.Lock()
+	delete(e.moving, id)
+	e.mu.Unlock()
 }
 
 // SetFiles selects which files to download (by index).
@@ -415,7 +511,7 @@ func (e *Engine) SetFiles(ctx context.Context, id int, selected []int) error {
 	}
 	files := row.Files
 	if len(files) == 0 {
-		return errors.New("torrent metadata is not available yet")
+		return ErrNoMetadata
 	}
 	want := map[int]bool{}
 	for _, i := range selected {
@@ -484,18 +580,50 @@ func (e *Engine) allSelectedDone(ctx context.Context, id int) bool {
 
 // Delete removes the torrent and its watch progress, and its files if asked;
 // files kept are recorded (see Kept) so they can still be found and deleted.
-// Data in the streaming cache always goes: kept there, nothing would ever
-// evict it, and it would count against the cache size forever.
+// A play's data in the streaming cache always goes: kept there, nothing would
+// ever evict it, and it would count against the cache size forever. A
+// download whose data is still in the cache (promoted while being watched) is
+// moved to the downloads folder first and kept there.
 func (e *Engine) Delete(ctx context.Context, id int, deleteFiles bool) error {
 	row, err := e.db.Torrents.Get(id)
 	if err != nil {
 		return ErrNotFound
 	}
+	// Nothing may start the torrent (or move its files) while it goes.
+	if !e.beginMove(id) {
+		return ErrMoving
+	}
+	moving := true
+	defer func() {
+		if moving {
+			e.endMove(id)
+		}
+	}()
+	e.mu.Lock()
+	_, wasActive := e.handles[id]
+	e.mu.Unlock()
 	e.dropHandle(id)
-	if deleteFiles || e.inCache(row) {
+	switch {
+	case deleteFiles || row.Mode == store.ModePlay:
 		e.removeData(row)
 		e.cacheUse.reset()
-	} else {
+	case e.inCache(row):
+		paths, err := e.moveOut(e.ctx, row, true)
+		if err != nil {
+			e.endMove(id)
+			moving = false
+			if wasActive {
+				_ = e.activate(e.ctx, id) // carry on as before
+			}
+			return fmt.Errorf("%w: %w", ErrKeepMove, err)
+		}
+		_ = removeAllRetry(row.SaveDir)
+		e.dirSizes.forget(row.SaveDir)
+		e.cacheUse.reset()
+		moved := *row
+		moved.SaveDir = e.cfg.DownloadsDir
+		e.keepPaths(&moved, paths)
+	default:
 		e.keep(row)
 	}
 	e.clearCompletion(row.InfoHash)
@@ -513,18 +641,35 @@ func (e *Engine) Delete(ctx context.Context, id int, deleteFiles bool) error {
 	return nil
 }
 
-// removeData deletes the files of a torrent from disk (only paths known from its file list).
+// removeData deletes the files of a torrent from disk: its folder in the
+// streaming cache, or else only the paths known from its file list that no
+// other torrent owns. What can't be deleted is logged.
 func (e *Engine) removeData(row *store.Torrent) {
-	if row.Mode == "play" || strings.HasPrefix(filepath.Clean(row.SaveDir), filepath.Clean(e.playsDir())) {
-		if strings.HasPrefix(filepath.Clean(row.SaveDir), filepath.Clean(e.playsDir())+string(filepath.Separator)) {
-			removeAllRetry(row.SaveDir)
-			return
+	if (row.Mode == store.ModePlay || within(row.SaveDir, e.playsDir())) && inside(e.playsDir(), row.SaveDir) {
+		if err := removeAllRetry(row.SaveDir); err != nil {
+			e.log.Warn("remove torrent data", "name", row.Name, "path", row.SaveDir, "err", err)
 		}
+		e.dirSizes.forget(row.SaveDir)
+		return
+	}
+	owned, err := e.ownedPaths(row.ID)
+	if err != nil {
+		e.log.Warn("remove torrent data: can't tell which files other torrents own; deleting nothing", "name", row.Name, "err", err)
+		return
 	}
 	for _, f := range row.Files {
 		p := filepath.Join(row.SaveDir, filepath.FromSlash(f.Path))
-		removeRetry(p)
-		removeRetry(p + ".part")
+		if !inside(row.SaveDir, p) {
+			continue
+		}
+		for _, q := range []string{p, p + ".part"} {
+			if owned[pathKey(q)] {
+				continue // another torrent's file now
+			}
+			if err := removeRetry(q); err != nil {
+				e.log.Warn("remove torrent file", "name", row.Name, "path", q, "err", err)
+			}
+		}
 		pruneEmptyDirs(filepath.Dir(p), row.SaveDir)
 	}
 }
@@ -577,67 +722,6 @@ func (e *Engine) finalizePartFiles(ctx context.Context, id int) {
 			e.log.Warn("finalize file", "id", id, "file", f.Path, "err", err)
 		}
 	}
-}
-
-// moveTree renames src to dst, falling back to copy+delete across volumes.
-func moveTree(src, dst string) error {
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return err
-	}
-	if _, err := os.Stat(dst); err == nil {
-		// Already exists (e.g. same folder name): merge directories, keep existing files.
-		st, _ := os.Stat(src)
-		if st != nil && st.IsDir() {
-			entries, _ := os.ReadDir(src)
-			for _, e := range entries {
-				if err := moveTree(filepath.Join(src, e.Name()), filepath.Join(dst, e.Name())); err != nil {
-					return err
-				}
-			}
-			return os.Remove(src)
-		}
-		dst = dst + ".moved"
-	}
-	if err := renameRetry(src, dst); err == nil {
-		return nil
-	}
-	st, err := os.Stat(src)
-	if err != nil {
-		return err
-	}
-	if st.IsDir() {
-		entries, _ := os.ReadDir(src)
-		if err := os.MkdirAll(dst, 0o755); err != nil {
-			return err
-		}
-		for _, e := range entries {
-			if err := moveTree(filepath.Join(src, e.Name()), filepath.Join(dst, e.Name())); err != nil {
-				return err
-			}
-		}
-		return os.Remove(src)
-	}
-	if err := copyFile(src, dst); err != nil {
-		return err
-	}
-	return os.Remove(src)
-}
-
-func copyFile(src, dst string) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	out, err := os.Create(dst)
-	if err != nil {
-		return err
-	}
-	if _, err := ioCopy(out, in); err != nil {
-		out.Close()
-		return err
-	}
-	return out.Close()
 }
 
 var _ = url.QueryEscape

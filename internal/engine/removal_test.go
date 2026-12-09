@@ -2,8 +2,10 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -148,5 +150,200 @@ func TestInsideRejectsEscapingPaths(t *testing.T) {
 		if got := inside(dir, p); got != want {
 			t.Errorf("inside(%q) = %v, want %v", p, got, want)
 		}
+	}
+}
+
+func TestKeptFilesATorrentOwnsAreNeitherListedNorDeleted(t *testing.T) {
+	e := newFixture(t, "x.mkv", false).eng
+	ctx := context.Background()
+	dl := e.cfg.DownloadsDir
+	film := filepath.Join(dl, "Film", "film.mkv")
+	write(t, film, 100)
+	old := &store.Torrent{InfoHash: hash("1"), Name: "Film", Mode: store.ModeDownload, Status: store.StatusPaused, SaveDir: dl,
+		Files: []store.TorrentFile{{Path: "Film/film.mkv", Size: 100}}}
+	_ = e.db.Torrents.Put(old)
+	if err := e.Delete(ctx, old.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	k, err := e.db.Kept.First(func(*store.KeptFiles) bool { return true })
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Another release with the same file names downloads into the same place.
+	live := &store.Torrent{InfoHash: hash("2"), Name: "Film", Mode: store.ModeDownload, Status: store.StatusDownloading, SaveDir: dl,
+		Files: []store.TorrentFile{{Path: "Film/film.mkv", Size: 100}}}
+	_ = e.db.Torrents.Put(live)
+	if err := e.DeleteKept(k.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if !exists(film) {
+		t.Fatal("deleted a live torrent's file as a kept one")
+	}
+	// Removing a third torrent with its files leaves the live one's alone too.
+	dup := &store.Torrent{InfoHash: hash("3"), Mode: store.ModeDownload, Status: store.StatusPaused, SaveDir: dl,
+		Files: []store.TorrentFile{{Path: "Film/film.mkv", Size: 100}}}
+	_ = e.db.Torrents.Put(dup)
+	if err := e.Delete(ctx, dup.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if !exists(film) {
+		t.Fatal("removing a torrent with its files deleted another torrent's file")
+	}
+	// A kept record of files a torrent owns again isn't listed (nor counted).
+	_ = e.db.Kept.Put(&store.KeptFiles{InfoHash: hash("1"), SaveDir: dl, Files: []string{"Film/film.mkv"}})
+	if kept, _ := e.Kept(); len(kept) != 0 {
+		t.Fatalf("listed a live torrent's files as kept: %+v", kept)
+	}
+}
+
+func TestPromotingAgainReusesKeptFilesAndForgetsTheRecord(t *testing.T) {
+	e := newFixture(t, "x.mkv", false).eng
+	ctx := context.Background()
+	dl := e.cfg.DownloadsDir
+	ih := hash("4")
+	write(t, filepath.Join(dl, "Film", "film.mkv"), 100) // kept when it was removed before
+	_ = e.db.Kept.Put(&store.KeptFiles{InfoHash: ih, SaveDir: dl, Files: []string{"Film/film.mkv"}})
+	cache := filepath.Join(e.playsDir(), ih) // watched again since
+	write(t, filepath.Join(cache, "Film", "film.mkv"), 100)
+	row := &store.Torrent{InfoHash: ih, Name: "Film", Mode: store.ModePlay, Status: store.StatusCompleted, SaveDir: cache,
+		Files: []store.TorrentFile{{Path: "Film/film.mkv", Size: 100, BytesCompleted: 100, Priority: 1}}}
+	_ = e.db.Torrents.Put(row)
+	if err := e.Promote(ctx, row.ID); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := e.db.Torrents.Get(row.ID); !samePath(r.SaveDir, dl) {
+		t.Fatalf("save dir %q, want the downloads folder", r.SaveDir)
+	}
+	if exists(cache) || exists(filepath.Join(dl, "Film", "film.mkv.moved")) {
+		t.Fatal("cache copy left behind")
+	}
+	if !exists(filepath.Join(dl, "Film", "film.mkv")) {
+		t.Fatal("file gone")
+	}
+	if n, _ := e.db.Kept.Count(nil); n != 0 {
+		t.Fatal("kept record of what is a download again")
+	}
+}
+
+func TestRemovingADownloadStillInTheCacheKeepsItsFiles(t *testing.T) {
+	e := newFixture(t, "x.mkv", false).eng
+	ctx := context.Background()
+	dl := e.cfg.DownloadsDir
+	ih := hash("5")
+	cache := filepath.Join(e.playsDir(), ih) // promoted while being watched: not moved yet
+	write(t, filepath.Join(cache, "Film", "film.mkv"), 100)
+	write(t, filepath.Join(cache, "Film", "film.srt.part"), 5)
+	mine := filepath.Join(dl, "Film", "film.mkv") // a different file of the user's in the way
+	write(t, mine, 50)
+	row := &store.Torrent{InfoHash: ih, Name: "Film", Mode: store.ModeDownload, Status: store.StatusDownloading, SaveDir: cache,
+		Files: []store.TorrentFile{{Index: 0, Path: "Film/film.mkv", Size: 100}, {Index: 1, Path: "Film/film.srt", Size: 9}}}
+	_ = e.db.Torrents.Put(row)
+	if err := e.Delete(ctx, row.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if exists(cache) {
+		t.Fatal("left in the cache (the sweep would delete it)")
+	}
+	if st, err := os.Stat(mine); err != nil || st.Size() != 50 {
+		t.Fatalf("the user's file was touched: %v", err)
+	}
+	if st, err := os.Stat(filepath.Join(dl, "Film", "film (2).mkv")); err != nil || st.Size() != 100 {
+		t.Fatalf("film not moved next to it: %v", err)
+	}
+	kept, err := e.Kept()
+	if err != nil || len(kept) != 1 || kept[0].Files != 2 || kept[0].Size != 105 {
+		t.Fatalf("kept = %+v, %v; want the 2 moved files (105 bytes)", kept, err)
+	}
+}
+
+func TestDeleteKeptReportsFilesItCouldNotDelete(t *testing.T) {
+	e := newFixture(t, "x.mkv", false).eng
+	dl := e.cfg.DownloadsDir
+	write(t, filepath.Join(dl, "a.mkv"), 10)
+	write(t, filepath.Join(dl, "b.mkv.part"), 10)
+	write(t, filepath.Join(dl, "b.mkv", "inside"), 1) // a folder in the way: can't be removed as a file
+	k := &store.KeptFiles{InfoHash: hash("6"), SaveDir: dl, Files: []string{"a.mkv", "b.mkv"}}
+	_ = e.db.Kept.Put(k)
+	err := e.DeleteKept(k.ID, true)
+	if !errors.Is(err, ErrPartialDelete) {
+		t.Fatalf("err = %v; want ErrPartialDelete", err)
+	}
+	if exists(filepath.Join(dl, "a.mkv")) || exists(filepath.Join(dl, "b.mkv.part")) {
+		t.Fatal("deletable files left")
+	}
+	got, _ := e.db.Kept.Get(k.ID)
+	if got == nil || !slices.Equal(got.Files, []string{"b.mkv"}) {
+		t.Fatalf("record = %+v; want just what is left", got)
+	}
+}
+
+func TestSweepMatchesCacheFoldersByInfoHash(t *testing.T) {
+	e := newFixture(t, "x.mkv", false).eng
+	root := e.playsDir()
+	old := time.Now().Add(-time.Hour)
+	ih := hash("7")
+	dir := filepath.Join(root, ih)
+	write(t, filepath.Join(dir, "film.mkv"), 10)
+	_ = os.Chtimes(dir, old, old)
+	// The row has the folder under another spelling of the cache folder.
+	other := filepath.Join(filepath.Dir(root), "elsewhere", "..", filepath.Base(root), strings.ToUpper(ih))
+	_ = e.db.Torrents.Put(&store.Torrent{InfoHash: ih, Mode: store.ModePlay, Status: store.StatusQueued, SaveDir: other})
+	e.sweepCache()
+	if !exists(dir) {
+		t.Fatal("swept a live torrent's data")
+	}
+}
+
+func TestStaleMetadataTimerCannotDropTheNewHandle(t *testing.T) {
+	e := newFixture(t, "x.mkv", false).eng
+	ctx := context.Background()
+	row, err := e.Add(ctx, AddRequest{Magnet: hash("8"), Mode: store.ModeDownload}) // no peers: waits for metadata
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.mu.Lock()
+	h1 := e.handles[row.ID]
+	e.mu.Unlock()
+	if h1 == nil {
+		t.Fatal("not active")
+	}
+	e.Suspend()
+	select {
+	case <-h1.stop:
+	default:
+		t.Fatal("old handle not stopped on suspend")
+	}
+	if err := e.ResumeClient(); err != nil {
+		t.Fatal(err)
+	}
+	e.mu.Lock()
+	h2 := e.handles[row.ID]
+	e.mu.Unlock()
+	if h2 == nil || h2 == h1 {
+		t.Fatal("not re-added with a new handle")
+	}
+	e.fail(h1, "No peers found") // the old metadata timer going off
+	e.mu.Lock()
+	still := e.handles[row.ID]
+	e.mu.Unlock()
+	if still != h2 {
+		t.Fatal("the old timer dropped the new handle")
+	}
+	if r, _ := e.db.Torrents.Get(row.ID); r.Status == "error" {
+		t.Fatalf("marked failed by the old timer: %q", r.Error)
+	}
+}
+
+func TestCopyFileStopsWhenCancelled(t *testing.T) {
+	dir := t.TempDir()
+	src, dst := filepath.Join(dir, "src"), filepath.Join(dir, "dst")
+	write(t, src, 1<<20)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := copyFile(ctx, src, dst); err == nil {
+		t.Fatal("copied despite the cancellation")
+	}
+	if exists(dst) {
+		t.Fatal("partial copy left")
 	}
 }

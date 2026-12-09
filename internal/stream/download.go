@@ -224,6 +224,12 @@ func (h *Handler) zip(w http.ResponseWriter, r *http.Request, tid int) {
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("Content-Disposition", attachment(t.Name+".zip"))
+	if r.Method == http.MethodHead {
+		// The zip is built while it is sent (its size isn't known up front):
+		// a HEAD gets the headers without reading every file.
+		w.WriteHeader(http.StatusOK)
+		return
+	}
 	if err := writeZip(r.Context(), w, h.Eng, tid, files); err != nil && r.Context().Err() == nil {
 		// Headers are already sent; a truncated zip is how the browser learns it failed.
 		h.Log.Warn("zip download", "torrent", tid, "err", err)

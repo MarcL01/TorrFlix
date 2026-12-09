@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,18 +15,32 @@ import (
 // keep remembers which files of a download being removed stay on disk, so
 // they still show up (and still count) somewhere and can be deleted later.
 func (e *Engine) keep(row *store.Torrent) {
-	var files []string
+	paths := make([]string, 0, len(row.Files))
 	for _, f := range row.Files {
-		p := filepath.Join(row.SaveDir, filepath.FromSlash(f.Path))
-		if onDisk(p) >= 0 || onDisk(p+".part") >= 0 {
-			files = append(files, f.Path)
+		paths = append(paths, f.Path)
+	}
+	e.keepPaths(row, paths)
+}
+
+// keepPaths records the files at paths (relative to row.SaveDir, slash
+// separated) that are on disk and no other torrent owns.
+func (e *Engine) keepPaths(row *store.Torrent, paths []string) {
+	owned, _ := e.ownedPaths(row.ID) // recording too much is harmless: deletes check again
+	var files []string
+	for _, f := range paths {
+		p := filepath.Join(row.SaveDir, filepath.FromSlash(f))
+		if !inside(row.SaveDir, p) {
+			continue
+		}
+		if _, ok := keptSize(p, owned); ok && !slices.Contains(files, f) {
+			files = append(files, f)
 		}
 	}
 	if len(files) == 0 {
 		return
 	}
 	k, err := e.db.Kept.First(func(k *store.KeptFiles) bool {
-		return k.InfoHash == row.InfoHash && filepath.Clean(k.SaveDir) == filepath.Clean(row.SaveDir)
+		return k.InfoHash == row.InfoHash && samePath(k.SaveDir, row.SaveDir)
 	})
 	if err != nil {
 		k = &store.KeptFiles{InfoHash: row.InfoHash, SaveDir: row.SaveDir}
@@ -45,25 +60,60 @@ func (e *Engine) keep(row *store.Torrent) {
 // are its data once more.
 func (e *Engine) unkeep(ih, saveDir string) {
 	_, _ = e.db.Kept.DeleteWhere(func(k *store.KeptFiles) bool {
-		return k.InfoHash == ih && filepath.Clean(k.SaveDir) == filepath.Clean(saveDir)
+		return k.InfoHash == ih && samePath(k.SaveDir, saveDir)
 	})
 }
 
+// ownedPaths is the set (by pathKey) of the files, finished or not, of every
+// torrent there is other than the one with ID except: kept files that are
+// one of those again belong to that torrent, not to the kept record.
+func (e *Engine) ownedPaths(except int) (map[string]bool, error) {
+	out := map[string]bool{}
+	rows, err := e.db.Torrents.All()
+	if err != nil {
+		return out, err
+	}
+	for _, r := range rows {
+		if r.ID == except || r.Status == store.StatusRemoved {
+			continue
+		}
+		for _, f := range r.Files {
+			p := filepath.Join(r.SaveDir, filepath.FromSlash(f.Path))
+			out[pathKey(p)] = true
+			out[pathKey(p+".part")] = true
+		}
+	}
+	return out, nil
+}
+
+// keptSize is the size of a kept file (or of its unfinished .part), not
+// counting what a torrent owns; ok is false when there is none.
+func keptSize(p string, owned map[string]bool) (size int64, ok bool) {
+	size = -1
+	for _, q := range []string{p, p + ".part"} {
+		if !owned[pathKey(q)] {
+			size = max(size, onDisk(q))
+		}
+	}
+	return size, size >= 0
+}
+
 // Kept lists the files of removed downloads still on disk, with their size
-// now. Entries whose files are all gone (deleted by hand) are forgotten.
+// now. Entries whose files are all gone (deleted by hand, or a torrent's
+// files again) are forgotten.
 func (e *Engine) Kept() ([]dto.KeptDownload, error) {
 	rows, err := e.db.Kept.All()
 	if err != nil {
 		return nil, err
 	}
+	owned, _ := e.ownedPaths(0)
 	out := []dto.KeptDownload{}
 	for _, k := range rows {
 		var size int64
 		n := 0
 		for _, f := range k.Files {
 			p := filepath.Join(k.SaveDir, filepath.FromSlash(f))
-			s := max(onDisk(p), onDisk(p+".part"))
-			if s >= 0 {
+			if s, ok := keptSize(p, owned); ok {
 				size += s
 				n++
 			}
@@ -80,30 +130,60 @@ func (e *Engine) Kept() ([]dto.KeptDownload, error) {
 }
 
 // DeleteKept deletes kept files from disk (exactly the recorded ones, and
-// folders they leave empty), or with deleteFiles false only stops listing them.
+// folders they leave empty, never a file a torrent owns), or with deleteFiles
+// false only stops listing them. When some can't be deleted it returns
+// ErrPartialDelete, and the record lists just those.
 func (e *Engine) DeleteKept(id int, deleteFiles bool) error {
 	k, err := e.db.Kept.Get(id)
 	if err != nil {
-		return ErrNotFound
+		if store.IsNotFound(err) {
+			return ErrNotFound
+		}
+		return err
 	}
-	if deleteFiles {
-		for _, f := range k.Files {
-			p := filepath.Join(k.SaveDir, filepath.FromSlash(f))
-			if !inside(k.SaveDir, p) {
-				continue
+	if !deleteFiles {
+		return e.db.Kept.Delete(id)
+	}
+	owned, err := e.ownedPaths(0)
+	if err != nil {
+		return err // can't tell which files torrents own: delete nothing
+	}
+	var left, failed []string
+	for _, f := range k.Files {
+		p := filepath.Join(k.SaveDir, filepath.FromSlash(f))
+		if !inside(k.SaveDir, p) {
+			continue
+		}
+		stuck := false
+		for _, q := range []string{p, p + ".part"} {
+			if owned[pathKey(q)] {
+				continue // a torrent's file again: not ours to delete
 			}
-			removeRetry(p)
-			removeRetry(p + ".part")
-			pruneEmptyDirs(filepath.Dir(p), k.SaveDir)
+			if err := removeRetry(q); err != nil {
+				e.log.Warn("kept files: could not delete", "path", q, "err", err)
+				failed = append(failed, filepath.Base(q))
+				stuck = true
+			}
+		}
+		pruneEmptyDirs(filepath.Dir(p), k.SaveDir)
+		if stuck {
+			left = append(left, f)
 		}
 	}
-	return e.db.Kept.Delete(id)
+	if len(left) == 0 {
+		return e.db.Kept.Delete(id)
+	}
+	k.Files = left
+	if err := e.db.Kept.Put(k); err != nil {
+		return err
+	}
+	return fmt.Errorf("%w: %s", ErrPartialDelete, strings.Join(failed, ", "))
 }
 
 // inside reports whether p lies under dir (a file path from a torrent
 // cannot point elsewhere).
 func inside(dir, p string) bool {
-	rel, err := filepath.Rel(filepath.Clean(dir), filepath.Clean(p))
+	rel, err := filepath.Rel(pathKey(dir), pathKey(p))
 	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
 

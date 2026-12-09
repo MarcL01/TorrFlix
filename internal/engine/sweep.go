@@ -18,41 +18,57 @@ const sweepGrace = 10 * time.Minute
 // cleared the cache), or converted video of a torrent that is gone. Such
 // leftovers were never evicted and still counted against the cache size.
 // Only folders named by an info hash are touched, nothing else in the folder.
+//
+// Folders are matched by name (the info hash), not by the path stored with a
+// torrent: a cache_dir spelled differently since must not make live data
+// look orphaned.
 func (e *Engine) sweepCache() {
 	rows, err := e.db.Torrents.All()
 	if err != nil {
 		return
 	}
 	root := filepath.Clean(e.playsDir())
-	owned := map[string]bool{} // cache folders a torrent stores its data in
+	owned := map[string]bool{} // cache folder names a torrent stores its data in
 	known := map[string]bool{} // info hashes of the torrents there are
 	for _, r := range rows {
+		ih := strings.ToLower(r.InfoHash)
+		if e.inUse(r.ID) || e.isMoving(r.ID) {
+			owned[ih], known[ih] = true, true // whatever its row says, it is being read
+			continue
+		}
 		if r.Status == store.StatusRemoved {
 			continue // evicted: its data is already gone
 		}
-		known[strings.ToLower(r.InfoHash)] = true
-		owned[filepath.Clean(r.SaveDir)] = true
+		known[ih] = true
+		if r.Mode == store.ModePlay || !samePath(r.SaveDir, e.cfg.DownloadsDir) {
+			owned[ih] = true
+			owned[strings.ToLower(filepath.Base(r.SaveDir))] = true
+		}
 	}
-	sweep := func(dir string, keep func(name string) bool) {
+	sweep := func(dir string, keep map[string]bool) {
 		ents, err := os.ReadDir(dir)
 		if err != nil {
 			return
 		}
 		for _, ent := range ents {
 			name := ent.Name()
-			if !isInfoHash(name) || keep(name) {
+			if !isInfoHash(name) || keep[strings.ToLower(name)] {
 				continue
 			}
 			if info, err := ent.Info(); err != nil || time.Since(info.ModTime()) < sweepGrace {
 				continue
 			}
 			p := filepath.Join(dir, name)
-			removeAllRetry(p)
+			if err := removeAllRetry(p); err != nil {
+				e.log.Warn("streaming cache: could not remove leftover data", "path", p, "err", err)
+				continue
+			}
+			e.dirSizes.forget(p)
 			e.log.Info("streaming cache: removed leftover data", "path", p)
 		}
 	}
-	sweep(root, func(n string) bool { return owned[filepath.Join(root, n)] })
-	sweep(e.ConvertedDir(), func(n string) bool { return known[strings.ToLower(n)] })
+	sweep(root, owned)
+	sweep(e.ConvertedDir(), known)
 	e.cacheUse.reset()
 }
 
@@ -70,6 +86,11 @@ func isInfoHash(s string) bool {
 
 // inCache reports whether a torrent keeps its data in the streaming cache.
 func (e *Engine) inCache(row *store.Torrent) bool {
-	root := filepath.Clean(e.playsDir())
-	return row.Mode == store.ModePlay || strings.HasPrefix(filepath.Clean(row.SaveDir), root+string(filepath.Separator))
+	return row.Mode == store.ModePlay || inside(e.playsDir(), row.SaveDir)
+}
+
+func (e *Engine) isMoving(id int) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.moving[id]
 }

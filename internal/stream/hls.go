@@ -153,6 +153,7 @@ type hlsSession struct {
 	gen     int
 	prod    *hlsProducer
 	lastUse time.Time
+	stopped bool // reaped or evicted: never starts ffmpeg again
 }
 
 func newHLSSession(key hlsKey, info ProbeInfo) *hlsSession {
@@ -254,8 +255,12 @@ func (s *hlsSession) broadcast() {
 	s.changed = make(chan struct{})
 }
 
-// start replaces the producer with one starting at segment n. Call with mu held.
+// start replaces the producer with one starting at segment n (not once the
+// session is stopped). Call with mu held.
 func (s *hlsSession) start(n int) {
+	if s.stopped {
+		return
+	}
 	if s.prod != nil {
 		s.prod.cancel()
 	}
@@ -291,6 +296,11 @@ func (s *hlsSession) await(ctx context.Context, n int, get func() ([]byte, bool)
 	for {
 		if b, ok := get(); ok {
 			return b, nil
+		}
+		if s.stopped {
+			// A session that was stopped (idle, or making room) while this
+			// request held it: the player's retry gets a live one.
+			return nil, errHLSStale
 		}
 		p := s.prod
 		switch {
@@ -360,8 +370,9 @@ func (s *hlsSession) initSegment(ctx context.Context) ([]byte, error) {
 			s.init = b
 		}
 	}
+	want := s.want
 	s.mu.Unlock()
-	return s.await(ctx, s.want, func() ([]byte, bool) { return s.init, s.init != nil })
+	return s.await(ctx, want, func() ([]byte, bool) { return s.init, s.init != nil })
 }
 
 // fillAfter keeps the cache filling while the player is served from it: with
@@ -392,12 +403,15 @@ func (s *hlsSession) evict() {
 	}
 }
 
+// stop kills ffmpeg for good and wakes the requests waiting on it.
 func (s *hlsSession) stop() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.stopped = true
 	if s.prod != nil {
 		s.prod.cancel()
 	}
+	s.broadcast()
 }
 
 // ---- producing segments ------------------------------------------------------
@@ -615,27 +629,65 @@ func fragmentTime(moof []byte, trackID uint32) (int64, error) {
 
 // hlsSessions holds the running sessions.
 type hlsSessions struct {
-	mu   sync.Mutex
-	m    map[hlsKey]*hlsSession
-	reap sync.Once
+	mu     sync.Mutex
+	m      map[hlsKey]*hlsSession
+	reap   sync.Once
+	closed bool
+	done   chan struct{} // closed by Close: stops the reaper
+	reaper sync.WaitGroup
 }
 
-func (h *Handler) hlsSession(key hlsKey, info ProbeInfo, infoHash string) *hlsSession {
+// errHLSClosed: the server is shutting down.
+var errHLSClosed = errors.New("hls: the server is shutting down")
+
+// Close stops every HLS session (killing its ffmpeg) and the reaper, and
+// refuses new sessions. Call it when the server shuts down.
+func (h *Handler) Close() {
 	hs := &h.hls
-	hs.reap.Do(func() { go h.reapHLS() })
+	hs.mu.Lock()
+	if hs.closed {
+		hs.mu.Unlock()
+		return
+	}
+	hs.closed = true
+	for k, s := range hs.m {
+		s.stop()
+		delete(hs.m, k)
+	}
+	if hs.done != nil {
+		close(hs.done)
+	}
+	hs.mu.Unlock()
+	hs.reaper.Wait()
+}
+
+func (h *Handler) hlsSession(key hlsKey, info ProbeInfo, infoHash string) (*hlsSession, error) {
+	hs := &h.hls
 	hs.mu.Lock()
 	defer hs.mu.Unlock()
+	if hs.closed {
+		return nil, errHLSClosed
+	}
+	hs.reap.Do(func() {
+		hs.done = make(chan struct{})
+		hs.reaper.Add(1)
+		go h.reapHLS(hs.done)
+	})
 	if s, ok := hs.m[key]; ok {
-		return s
+		return s, nil
 	}
 	if hs.m == nil {
 		hs.m = map[hlsKey]*hlsSession{}
 	}
 	if len(hs.m) >= hlsMax { // make room: stop the least recently used
 		var oldest *hlsSession
+		var oldestUse time.Time
 		for _, s := range hs.m {
-			if oldest == nil || s.lastUse.Before(oldest.lastUse) {
-				oldest = s
+			s.mu.Lock()
+			used := s.lastUse
+			s.mu.Unlock()
+			if oldest == nil || used.Before(oldestUse) {
+				oldest, oldestUse = s, used
 			}
 		}
 		oldest.stop()
@@ -652,14 +704,19 @@ func (h *Handler) hlsSession(key hlsKey, info ProbeInfo, infoHash string) *hlsSe
 		h.Log.Warn("hls ffmpeg", "torrent", key.tid, "file", key.idx, "mode", key.mode, "err", err, "ffmpeg", strings.TrimSpace(stderr))
 	}
 	hs.m[key] = s
-	return s
+	return s, nil
 }
 
-func (h *Handler) reapHLS() {
+func (h *Handler) reapHLS(done <-chan struct{}) {
+	defer h.hls.reaper.Done()
 	t := time.NewTicker(30 * time.Second)
 	defer t.Stop()
 	for n := 0; ; n++ {
-		<-t.C
+		select {
+		case <-done:
+			return
+		case <-t.C:
+		}
 		h.hls.mu.Lock()
 		active := map[string]bool{}
 		for k, s := range h.hls.m {
@@ -759,7 +816,7 @@ func pruneConverted(root string, max int64, active map[string]bool) {
 
 // hlsServe answers GET /hls/{token}/{mode}/{file}: index.m3u8, init.mp4 or <n>.m4s.
 func (h *Handler) hlsServe(w http.ResponseWriter, r *http.Request) {
-	c, err := h.Signer.Verify(r.PathValue("token"))
+	c, err := h.Signer.VerifyScope(r.PathValue("token"), ScopePlay)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusForbidden)
 		return
@@ -793,7 +850,11 @@ func (h *Handler) hlsServe(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "the file's duration or keyframes are unknown; HLS isn't available for it", http.StatusConflict)
 		return
 	}
-	s := h.hlsSession(hlsKey{c.TorrentID, c.FileIndex, mode}, info, v.InfoHash)
+	s, err := h.hlsSession(hlsKey{c.TorrentID, c.FileIndex, mode}, info, v.InfoHash)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		return
+	}
 	file := r.PathValue("file")
 	switch {
 	case file == "index.m3u8":
