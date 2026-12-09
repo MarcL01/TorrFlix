@@ -293,8 +293,9 @@ export const useTorrents = () =>
     refetchInterval: (q) => (q.state.data?.some((t) => isActive(t.status)) ? 4000 : 30_000),
   })
 
-export const useTorrent = (id: number) =>
-  useQuery({ queryKey: qk.torrent(id), queryFn: () => api<Torrent>('GET', `/api/torrents/${id}`) })
+/** `pollMs`: also refetch that often (live events carry peers and speed, but not each file's progress). */
+export const useTorrent = (id: number, pollMs: number | false = false) =>
+  useQuery({ queryKey: qk.torrent(id), queryFn: () => api<Torrent>('GET', `/api/torrents/${id}`), refetchInterval: pollMs })
 
 /** A torrent just added from a magnet: polls until peers have sent its file list. */
 export const useTorrentFiles = (id: number | undefined) =>
@@ -314,22 +315,24 @@ export function patchReleaseState(
   match: { guid?: string; infoHash?: string; torrentId?: number },
   patch: Partial<Pick<Release, 'state' | 'torrentId' | 'progress'>>,
 ) {
-  const fix = (r: Release): Release =>
-    (match.guid && r.guid === match.guid) ||
-    (match.infoHash && r.infoHash === match.infoHash) ||
-    (match.torrentId != null && r.torrentId === match.torrentId)
-      ? { ...r, ...patch }
-      : r
+  const keys = Object.keys(patch) as (keyof typeof patch)[]
+  const hit = (r: Release) =>
+    ((match.guid && r.guid === match.guid) ||
+      (match.infoHash && r.infoHash === match.infoHash) ||
+      (match.torrentId != null && r.torrentId === match.torrentId)) &&
+    keys.some((k) => r[k] !== patch[k])
+  // Runs for every torrent on every progress tick: lists (and caches) nothing changes in stay as they are.
+  const fixAll = (rs: Release[]) => (rs.some(hit) ? rs.map((r) => (hit(r) ? { ...r, ...patch } : r)) : rs)
   for (const prefix of ['search', 'releases']) {
-    qc.setQueriesData<SearchResult>({ queryKey: [prefix] }, (d) =>
-      d
-        ? {
-            ...d,
-            titles: d.titles.map((t) => ({ ...t, releases: t.releases.map(fix) })),
-            unmatched: d.unmatched.map(fix),
-          }
-        : d,
-    )
+    for (const [key, d] of qc.getQueriesData<SearchResult>({ queryKey: [prefix] })) {
+      if (!d) continue
+      const titles = d.titles.map((t) => {
+        const releases = fixAll(t.releases)
+        return releases === t.releases ? t : { ...t, releases }
+      })
+      const unmatched = fixAll(d.unmatched)
+      if (unmatched !== d.unmatched || titles.some((t, i) => t !== d.titles[i])) qc.setQueryData<SearchResult>(key, { ...d, titles, unmatched })
+    }
   }
 }
 
@@ -518,6 +521,8 @@ export function useIndexerSelection() {
       qc.setQueryData(qk.indexers, l)
       qc.invalidateQueries({ queryKey: ['search'] })
     },
+    // The ticks were flipped before the server answered: back to what it has.
+    onError: () => qc.invalidateQueries({ queryKey: qk.indexers }),
   })
 }
 

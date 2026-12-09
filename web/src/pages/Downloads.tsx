@@ -17,7 +17,7 @@ import {
   Users,
   Zap,
 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { Artwork } from '@/components/Artwork'
 import { MagnetBox } from '@/components/Magnet'
@@ -269,7 +269,12 @@ function FilesDialog({ t, isOpen, onOpenChange }: { t: Torrent; isOpen: boolean;
             {choosing && dirty && (
               <Button
                 isDisabled={select.isPending || sel.length === 0}
-                onPress={() => select.mutate({ id: t.id, selected: sel.map(Number) }, { onSuccess: () => onOpenChange(false) })}
+                onPress={() =>
+                  select.mutate(
+                    { id: t.id, selected: sel.map(Number) },
+                    { onSuccess: () => onOpenChange(false), onError: (e) => toast('Couldn’t change the files', { description: e.message, variant: 'danger' }) },
+                  )
+                }
               >
                 Apply
               </Button>
@@ -284,8 +289,9 @@ function FilesDialog({ t, isOpen, onOpenChange }: { t: Torrent; isOpen: boolean;
 
 function DeleteModal({ t, isOpen, onOpenChange }: { t: Torrent; isOpen: boolean; onOpenChange: (o: boolean) => void }) {
   const del = useDeleteTorrent()
-  const [withFiles, setWithFiles] = useState(true)
   const cached = t.mode === 'play'
+  // A kept download's files stay unless asked; the streaming cache always goes.
+  const [withFiles, setWithFiles] = useState(cached)
   return (
     <Modal.Backdrop isOpen={isOpen} onOpenChange={onOpenChange}>
       <Modal.Container>
@@ -325,7 +331,12 @@ function DeleteModal({ t, isOpen, onOpenChange }: { t: Torrent; isOpen: boolean;
             <Button
               variant="danger"
               isDisabled={del.isPending}
-              onPress={() => del.mutate({ id: t.id, deleteFiles: cached || withFiles }, { onSuccess: () => onOpenChange(false) })}
+              onPress={() =>
+                del.mutate(
+                  { id: t.id, deleteFiles: cached || withFiles },
+                  { onSuccess: () => onOpenChange(false), onError: (e) => toast('Couldn’t remove it', { description: e.message, variant: 'danger' }) },
+                )
+              }
             >
               Remove
             </Button>
@@ -429,6 +440,7 @@ function TorrentRow({ t, highlight }: { t: Torrent; highlight: boolean }) {
   const moving = isActive(t.status)
   const canPause = moving
   const canResume = t.status === 'paused' || t.status === 'error'
+  const failed = (what: string) => ({ onError: (e: Error) => toast(`Couldn’t ${what}`, { description: e.message, variant: 'danger' }) })
 
   return (
     <li
@@ -487,19 +499,19 @@ function TorrentRow({ t, highlight }: { t: Torrent; highlight: boolean }) {
         )}
         {t.mode === 'play' && (
           <Tooltip delay={300}>
-            <Button size="sm" variant="secondary" onPress={() => promote.mutate(t.id)} isDisabled={promote.isPending}>
+            <Button size="sm" variant="secondary" onPress={() => promote.mutate(t.id, failed('keep it'))} isDisabled={promote.isPending}>
               <HardDriveDownload className="size-4" /> Keep
             </Button>
             <Tooltip.Content>Keep as a permanent download</Tooltip.Content>
           </Tooltip>
         )}
         {canPause && (
-          <Button isIconOnly size="sm" variant="secondary" aria-label="Pause" onPress={() => pause.mutate(t.id)} isDisabled={pause.isPending}>
+          <Button isIconOnly size="sm" variant="secondary" aria-label="Pause" onPress={() => pause.mutate(t.id, failed('pause it'))} isDisabled={pause.isPending}>
             <Pause className="size-4" />
           </Button>
         )}
         {canResume && (
-          <Button isIconOnly size="sm" variant="secondary" aria-label="Resume" onPress={() => resume.mutate(t.id)} isDisabled={resume.isPending}>
+          <Button isIconOnly size="sm" variant="secondary" aria-label="Resume" onPress={() => resume.mutate(t.id, failed('resume it'))} isDisabled={resume.isPending}>
             <Play className="size-4" />
           </Button>
         )}
@@ -542,8 +554,15 @@ export default function DownloadsPage() {
   // until the user picks a tab themselves.
   const [picked, setTab] = useState<Tab | null>(null)
   const tab: Tab = picked ?? (hl ? (hl.mode === 'play' ? 'cache' : hl.status === 'completed' ? 'completed' : 'active') : 'active')
+  // Once per highlight and tab (the list updates every second while anything downloads).
+  const scrolledTo = useRef<string | null>(null)
   useEffect(() => {
-    if (highlight != null) requestAnimationFrame(() => document.getElementById(`t${highlight}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }))
+    const key = `${highlight}:${tab}`
+    if (highlight == null || scrolledTo.current === key) return
+    const el = document.getElementById(`t${highlight}`)
+    if (!el) return // not loaded yet, or on another tab
+    scrolledTo.current = key
+    requestAnimationFrame(() => el.scrollIntoView({ behavior: 'smooth', block: 'center' }))
   }, [highlight, tab, data])
 
   const totalRate = (data ?? []).reduce((a, t) => a + (isActive(t.status) ? t.downRate : 0), 0)

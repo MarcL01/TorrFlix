@@ -12,21 +12,26 @@ export function ImdbLink({ imdbId, className, inLink, children }: { imdbId?: str
   if (!imdbId?.startsWith('tt') || isTV()) return <span className={className}>{children}</span>
   const url = `https://www.imdb.com/title/${imdbId}/`
   const look = cn(className, 'cursor-pointer underline-offset-2 hover:underline')
-  if (inLink)
+  if (inLink) {
+    const open = (e: React.SyntheticEvent) => {
+      e.preventDefault()
+      e.stopPropagation()
+      window.open(url, '_blank', 'noopener,noreferrer')
+    }
+    // Takes clicks only where the caller's className turns pointer events on (when it shows).
     return (
       <span
         role="link"
+        tabIndex={0}
         title="Open on IMDb"
-        className={cn(look, 'pointer-events-auto')}
-        onClick={(e) => {
-          e.preventDefault()
-          e.stopPropagation()
-          window.open(url, '_blank', 'noopener,noreferrer')
-        }}
+        className={look}
+        onClick={open}
+        onKeyDown={(e) => e.key === 'Enter' && open(e)}
       >
         {children}
       </span>
     )
+  }
   return (
     <a href={url} target="_blank" rel="noopener noreferrer" title="Open on IMDb" className={look}>
       {children}

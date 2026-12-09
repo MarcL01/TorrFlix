@@ -81,52 +81,68 @@ export function SuggestionList({
   className?: string
 }) {
   if (!items.length) return null
-  const keep = tv ? undefined : (e: React.MouseEvent) => e.preventDefault()
-  // A listbox under a text field (arrows stay in the field); on a TV, plain buttons
-  // the remote's arrows move between (TV navigation leaves listboxes alone).
+  const content = (it: MetaItem) => (
+    <>
+      <Artwork src={it.poster} alt="" className={cn('aspect-[2/3] shrink-0 rounded', tv ? 'w-12' : 'w-9')} />
+      <span className="min-w-0">
+        <span className={cn('block truncate font-semibold text-white/85', tv ? 'text-lg' : 'text-sm')}>
+          <Highlight text={it.name} q={query.trim()} />
+        </span>
+        <span className={cn('block text-white/55', tv ? 'text-sm' : 'text-xs')}>
+          {[it.year, it.type === 'series' ? 'Series' : 'Movie'].filter(Boolean).join(' · ')}
+        </span>
+      </span>
+    </>
+  )
+  const chevron = 'mr-1 grid size-8 shrink-0 place-items-center rounded-full text-white/50 outline-none transition hover:bg-white/15 hover:text-white'
+
+  // TV: plain buttons and links the remote's arrows move between (TV navigation leaves listboxes alone).
+  if (tv)
+    return (
+      <ul id={id} aria-label="Suggestions" className={cn('space-y-0.5', className)}>
+        {items.map((it) => (
+          <li key={it.imdbId} className="flex items-center rounded-lg transition-colors hover:bg-white/10">
+            <button
+              type="button"
+              onClick={() => onPick(it)}
+              className="flex min-w-0 flex-1 items-center gap-3 rounded-lg p-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+            >
+              {content(it)}
+            </button>
+            <Link to={titleHref(it)} aria-label={`Open ${it.name}`} title="Open title page" className={cn(chevron, 'focus-visible:ring-2 focus-visible:ring-white/80')}>
+              <ChevronRight className="size-4" />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    )
+
+  // A listbox under a text field, which keeps focus and the arrows (the field's owner
+  // opens the active title's page on Right). Options hold nothing focusable: the chevron
+  // is the mouse's way to the page.
+  // Mouse presses don't take focus from the field.
+  const keep = (e: React.MouseEvent) => e.preventDefault()
   return (
-    <ul id={id} role={tv ? undefined : 'listbox'} aria-label="Suggestions" className={cn('space-y-0.5', className)}>
+    <ul id={id} role="listbox" aria-label="Suggestions" className={cn('space-y-0.5', className)}>
       {items.map((it, i) => (
         <li
           key={it.imdbId}
           id={id ? `${id}-${i}` : undefined}
-          role={tv ? undefined : 'option'}
-          aria-selected={tv ? undefined : i === active}
+          role="option"
+          aria-selected={i === active}
           onMouseEnter={() => onHover?.(i)}
-          className={cn('group/s flex items-center rounded-lg transition-colors', i === active ? 'bg-white/15' : 'hover:bg-white/10')}
+          onMouseDown={keep}
+          onClick={() => onPick(it)}
+          className={cn('group/s flex cursor-pointer items-center rounded-lg transition-colors', i === active ? 'bg-white/15' : 'hover:bg-white/10')}
         >
-          <button
-            type="button"
-            tabIndex={tv ? 0 : -1}
-            onMouseDown={keep}
-            onClick={() => onPick(it)}
-            className={cn(
-              'flex min-w-0 flex-1 items-center gap-3 rounded-lg p-1.5 text-left outline-none',
-              'focus-visible:ring-2 focus-visible:ring-white/80',
-            )}
-          >
-            <Artwork src={it.poster} alt={it.name} className={cn('aspect-[2/3] shrink-0 rounded', tv ? 'w-12' : 'w-9')} />
-            <span className="min-w-0">
-              <span className={cn('block truncate font-semibold text-white/85', tv ? 'text-lg' : 'text-sm')}>
-                <Highlight text={it.name} q={query.trim()} />
-              </span>
-              <span className={cn('block text-white/55', tv ? 'text-sm' : 'text-xs')}>
-                {[it.year, it.type === 'series' ? 'Series' : 'Movie'].filter(Boolean).join(' · ')}
-              </span>
-            </span>
-          </button>
+          <div className="flex min-w-0 flex-1 items-center gap-3 p-1.5">{content(it)}</div>
           <Link
             to={titleHref(it)}
-            tabIndex={tv ? 0 : -1}
-            onMouseDown={keep}
-            aria-label={`Open ${it.name}`}
-            title="Open title page"
-            className={cn(
-              'mr-1 grid size-8 shrink-0 place-items-center rounded-full text-white/50 outline-none transition',
-              'hover:bg-white/15 hover:text-white focus-visible:ring-2 focus-visible:ring-white/80',
-              !tv && 'opacity-0 group-hover/s:opacity-100 pointer-coarse:opacity-100',
-              i === active && 'opacity-100',
-            )}
+            tabIndex={-1}
+            aria-hidden
+            title="Open title page (→)"
+            onClick={(e) => e.stopPropagation()}
+            className={cn(chevron, 'opacity-0 group-hover/s:opacity-100 pointer-coarse:opacity-100', i === active && 'opacity-100')}
           >
             <ChevronRight className="size-4" />
           </Link>

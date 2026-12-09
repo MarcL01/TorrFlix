@@ -104,10 +104,15 @@ export function PinInput({
   )
 }
 
+/** The server's detail as a sentence ("too many … in 5 minutes" → "Too many … in 5 minutes."). */
+const sentence = (s: string) => s[0].toUpperCase() + s.slice(1) + (/[.!?]$/.test(s) ? '' : '.')
+
 function errorText(e: unknown): string {
   if (e instanceof ApiError) {
     if (e.type === 'invalid-pin') return 'Wrong PIN. Try again.'
-    if (e.type === 'rate-limited') return 'Too many attempts. Wait a minute and try again.'
+    // Locked after too many wrong PINs: the server says for how long.
+    if (e.type === 'pin-locked') return e.detail ? sentence(e.detail) : 'Too many incorrect PINs. Try again later.'
+    if (e.type === 'rate-limited') return e.detail ? sentence(e.detail) : 'Too many attempts. Wait a minute and try again.'
     if (e.type === 'profile-name-taken') return 'Another profile already uses that name.'
     if (e.type === 'profile-limit') return 'You can have up to 8 profiles.'
     return e.message

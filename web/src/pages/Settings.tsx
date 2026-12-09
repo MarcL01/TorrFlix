@@ -171,7 +171,10 @@ function IndexersPanel() {
 
   const apply = (ids: string[]) => {
     const keep = new Set(ids)
-    selection.mutate(searchable.filter((i) => !keep.has(String(i.id))).map((i) => i.id))
+    selection.mutate(
+      searchable.filter((i) => !keep.has(String(i.id))).map((i) => i.id),
+      { onError: (e) => toast('Couldn’t save the indexer choice', { description: e.message, variant: 'danger' }) },
+    )
   }
 
   if (!pr?.connected) return null
@@ -184,7 +187,7 @@ function IndexersPanel() {
           <span className="text-sm tabular-nums text-muted">
             {included.length} of {searchable.length} searching
           </span>
-          <Button size="sm" variant="ghost" onPress={() => sync.mutate()} isDisabled={sync.isPending}>
+          <Button size="sm" variant="ghost" onPress={() => sync.mutate(undefined, { onError: (e) => toast('Sync failed', { description: e.message, variant: 'danger' }) })} isDisabled={sync.isPending}>
             <RefreshCw className={cn('size-4', sync.isPending && 'animate-spin')} /> Sync
           </Button>
         </div>
@@ -306,7 +309,18 @@ function MetadataPanel() {
             Save keys
           </Button>
           {(s?.tmdbKeySet || s?.traktClientIdSet) && (
-            <Button variant="ghost" onPress={() => save.mutate({ tmdbKey: '', traktClientId: '' }, { onSuccess: () => setSaves((n) => n + 1) })}>
+            <Button
+              variant="ghost"
+              onPress={() =>
+                save.mutate(
+                  { tmdbKey: '', traktClientId: '' },
+                  {
+                    onSuccess: () => setSaves((n) => n + 1),
+                    onError: (e) => toast('Couldn’t clear the keys', { description: e.message, variant: 'danger' }),
+                  },
+                )
+              }
+            >
               Clear all keys
             </Button>
           )}

@@ -20,18 +20,21 @@ export function setAutoplayTrailers(on: boolean) {
   subs.forEach((f) => f())
 }
 
+// One `storage` listener for every subscriber (each poster card is one), added once.
+const onStorage = (e: StorageEvent) => {
+  if (e.key === KEY || e.key === null) subs.forEach((f) => f())
+}
+function subscribe(f: () => void) {
+  if (subs.size === 0) window.addEventListener('storage', onStorage)
+  subs.add(f)
+  return () => {
+    subs.delete(f)
+    if (subs.size === 0) window.removeEventListener('storage', onStorage)
+  }
+}
+
 export function useAutoplayTrailers() {
-  return useSyncExternalStore(
-    (f) => {
-      subs.add(f)
-      window.addEventListener('storage', f)
-      return () => {
-        subs.delete(f)
-        window.removeEventListener('storage', f)
-      }
-    },
-    read,
-  )
+  return useSyncExternalStore(subscribe, read)
 }
 
 /** Whether the pointer can hover (mouse or trackpad): hover previews only make sense there. */

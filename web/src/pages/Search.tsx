@@ -267,6 +267,8 @@ export default function SearchPage() {
             const t = suggestionText(it)
             setDraft(t)
             setQuery(t)
+            // The list goes away with the pick: the remote carries on from the keyboard's Search key.
+            document.querySelector<HTMLElement>('[data-key="search"]')?.focus()
           }}
         />
       </aside>

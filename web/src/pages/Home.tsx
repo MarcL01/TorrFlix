@@ -55,6 +55,8 @@ function Billboard({ item }: { item: MetaItem }) {
             {item.description}
           </p>
         )}
+        {/* Phones: the trailer's buttons get their own row (beside Play and More Info they'd cover them). */}
+        {trailer.controls && <div className="sm:hidden">{trailer.controls}</div>}
         <div className="flex items-center gap-3 pt-1 [animation-delay:280ms] animate-fade-up">
           <Button
             size="lg"
@@ -68,7 +70,7 @@ function Billboard({ item }: { item: MetaItem }) {
           </Button>
         </div>
       </div>
-      {trailer.controls && <div className="absolute bottom-[14%] right-[var(--gutter)] z-10 sm:bottom-[22%]">{trailer.controls}</div>}
+      {trailer.controls && <div className="absolute bottom-[22%] right-[var(--gutter)] z-10 hidden sm:block">{trailer.controls}</div>}
     </section>
   )
 }

@@ -64,7 +64,7 @@ export function PosterCard({ item, torrent, href, className }: { item: MetaItem;
           className={cn(
             'pointer-events-none absolute inset-0 flex flex-col justify-end rounded-lg p-3 opacity-0',
             'bg-gradient-to-t from-black via-black/70 to-transparent transition-opacity duration-300',
-            'group-hover/card:opacity-100 group-hover/card:delay-200 group-focus-visible/card:opacity-100',
+            'group-hover/card:opacity-100 group-hover/card:delay-200 group-focus-visible/card:opacity-100 group-focus-within/card:opacity-100',
           )}
         >
           <div className="translate-y-2 space-y-1.5 transition-transform duration-300 group-hover/card:translate-y-0 group-hover/card:delay-200">
@@ -76,7 +76,13 @@ export function PosterCard({ item, torrent, href, className }: { item: MetaItem;
             <p className="line-clamp-2 text-sm font-bold leading-tight text-white">{item.name}</p>
             <div className="flex items-center gap-2 text-[11px] font-medium text-white/75">
               {item.rating != null && (
-                <ImdbLink inLink imdbId={item.imdbId} className="inline-flex items-center gap-0.5 text-warning">
+                // Clickable only while the panel shows on a hover-capable device (group-hover is
+                // hover-only): a tap on a phone opens the title, not IMDb.
+                <ImdbLink
+                  inLink
+                  imdbId={item.imdbId}
+                  className="inline-flex items-center gap-0.5 text-warning outline-none group-hover/card:pointer-events-auto focus-visible:ring-1 focus-visible:ring-white/80"
+                >
                   <Star className="size-3 fill-current" />
                   {item.rating.toFixed(1)}
                 </ImdbLink>

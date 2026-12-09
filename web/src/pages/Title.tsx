@@ -76,8 +76,13 @@ function EpisodeRow({
   )
 }
 
+/** One page per title: going from one title to another (a suggestion's link) starts fresh, not on the last one's episode. */
 export default function TitlePage() {
   const { type, id } = useParams() as { type: MetaType; id: string }
+  return <TitleView key={`${type}/${id}`} type={type} id={id} />
+}
+
+function TitleView({ type, id }: { type: MetaType; id: string }) {
   const [params, setParams] = useSearchParams()
   const navigate = useNavigate()
   const meta = useMeta(type, id)

@@ -9,6 +9,7 @@ import { isActive, useLogout, useMe, useProfiles, useProwlarr, useSelectProfile,
 import { useLiveEvents } from '@/data/live'
 import { cn } from '@/lib/format'
 import { magnetHref, parseMagnet } from '@/lib/magnet'
+import { titleHref } from '@/lib/media'
 import { Marquee } from '@/components/Marquee'
 import { isTV } from '@/lib/tv'
 import { SuggestionList, suggestionText, useSuggestions } from '@/components/Suggestions'
@@ -79,6 +80,11 @@ function NavSearch() {
       e.preventDefault()
       const n = items.length
       setActive((a) => (e.key === 'ArrowDown' ? (a + 1 >= n ? -1 : a + 1) : a <= -1 ? n - 1 : a - 1))
+    } else if (e.key === 'ArrowRight' && items[active]) {
+      // On a chosen suggestion, Right opens its page (as its chevron does).
+      e.preventDefault()
+      setDismissed(true)
+      navigate(titleHref(items[active]))
     } else if (e.key === 'Escape') setDismissed(true)
   }
 
@@ -128,10 +134,14 @@ function NavSearch() {
             aria-expanded={showList}
             aria-controls={showList ? 'nav-suggest' : undefined}
             aria-activedescendant={showList && active >= 0 ? `nav-suggest-${active}` : undefined}
+            aria-describedby={canSearch ? 'nav-suggest-hint' : undefined}
           />
           <SearchField.ClearButton />
         </SearchField.Group>
       </SearchField>
+      <span id="nav-suggest-hint" hidden>
+        Titles are suggested as you type: up and down arrows choose one, Enter searches for it, Right arrow opens its page.
+      </span>
       {showList && (
         <div
           className={cn(
