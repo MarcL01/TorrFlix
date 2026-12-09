@@ -233,7 +233,8 @@ environment variable `TORRFLIX_<SECTION>_<KEY>` (e.g. `TORRFLIX_TORRENT_INTERFAC
 | --- | --- | --- |
 | `listen` | `0.0.0.0:8080` | HTTP listen address |
 | `public_address` | empty | External base URL for cast / m3u / external-player links; derived from the request when empty |
-| `trusted_proxies` | loopback | CIDRs whose `X-Forwarded-*` headers are honoured |
+| `trusted_proxies` | loopback | CIDRs whose `X-Forwarded-*` headers are honoured. `X-Forwarded-For` is read from the right: the client is the nearest address that isn't a trusted proxy |
+| `allowed_hosts` | empty | While `auth.disabled` is on or first-run setup is pending, TorrFlix only answers to IP addresses, `localhost`, single-label and local names (`*.local`, `*.lan`, `*.home.arpa`, `*.internal`, `*.ts.net`), this machine's host name and `public_address`; other host names get **421** (this blocks DNS-rebinding attacks from web pages). List any other name you open it by, e.g. `["flix.example.com", "*.example.net"]` (`TORRFLIX_ALLOWED_HOSTS=flix.example.com,*.example.net`) |
 | `data_dir` | OS data dir | Database (`torrflix.bolt`), cached `.torrent` files and (by default) the streaming cache |
 | `auth.disabled` | `false` | Disable login. Only behind an authenticating reverse proxy |
 | `auth.session_ttl` | `720h` | Session lifetime |

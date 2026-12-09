@@ -44,6 +44,7 @@ type App struct {
 	Bus     *events.Broker
 	Meta    *meta.Service
 	Search  *search.Service
+	Stream  *stream.Handler
 
 	ln       net.Listener
 	cancel   context.CancelFunc
@@ -109,11 +110,11 @@ func New(ctx context.Context, cfg config.Config, version string, ui fs.FS, log *
 	searchSvc := search.New(d, st, metaSvc, a.Bus, version)
 	searchSvc.Cache = search.NewResultCache(filepath.Join(cfg.DataDir, "searches"))
 	a.Meta, a.Search = metaSvc, searchSvc
+	// Images Prowlarr serves itself: only under its configured base URL (scheme, host,
+	// port and path), not anything else on that host.
 	metaSvc.ExtraImageHost = func(ctx context.Context) string {
-		if p, err := st.Prowlarr(ctx); err == nil && p.URL != "" {
-			if u, err := neturlHost(p.URL); err == nil {
-				return u
-			}
+		if p, err := st.Prowlarr(ctx); err == nil {
+			return p.URL
 		}
 		return ""
 	}
@@ -145,6 +146,7 @@ func New(ctx context.Context, cfg config.Config, version string, ui fs.FS, log *
 	a.ln, a.Addr = ln, ln.Addr()
 	sh := &stream.Handler{Eng: eng, DB: d, Signer: stream.NewSigner(secret), FFmpeg: ff, Log: log,
 		LocalBase: localBase(ln.Addr()), ConvertedMax: max(1<<30, cfg.PlaysCacheMax()/4)}
+	a.Stream = sh
 	srv := &api.Server{Version: version, Cfg: cfg, DB: d, Auth: authSvc, Settings: st, Search: searchSvc, Meta: metaSvc,
 		Eng: eng, Bus: a.Bus, Stream: sh, FFmpeg: ff, BootID: newBootID(), FirstRun: firstRun, Restart: a.RequestRestart}
 	srv.Init()
@@ -191,14 +193,6 @@ func New(ctx context.Context, cfg config.Config, version string, ui fs.FS, log *
 		}
 	}()
 	return a, nil
-}
-
-func neturlHost(raw string) (string, error) {
-	u, err := parseURL(raw)
-	if err != nil {
-		return "", err
-	}
-	return u, nil
 }
 
 // Banner returns the startup message with the URLs to open.
@@ -274,6 +268,9 @@ func (a *App) shutdown() {
 func (a *App) Close() {
 	if a.cancel != nil {
 		a.cancel()
+	}
+	if a.Stream != nil {
+		a.Stream.Close() // stop HLS sessions (and their ffmpeg) before the files go away
 	}
 	if a.Engine != nil {
 		_ = a.Engine.Close()

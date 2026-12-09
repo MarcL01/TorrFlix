@@ -6,6 +6,11 @@ listen = "0.0.0.0:8080"
 # Empty: derived from the request (X-Forwarded-* honoured only from trusted_proxies).
 public_address = ""
 trusted_proxies = ["127.0.0.1/32", "::1/128"]
+# While auth is disabled (or first-run setup is pending) TorrFlix only answers to IP addresses,
+# localhost, single-label and local names (*.local, *.lan, *.home.arpa, *.internal, *.ts.net),
+# this machine's host name and public_address: that stops DNS-rebinding attacks from web pages.
+# Add any other host name you open it by, e.g. ["flix.example.com", "*.example.net"].
+allowed_hosts = []
 # Database, torrent metadata and (by default) the streaming cache. Empty: OS data dir/torrflix.
 data_dir = ""
 

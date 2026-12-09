@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/http"
 	"sort"
 	"strconv"
@@ -14,7 +15,6 @@ import (
 	"unicode/utf8"
 
 	bolt "go.etcd.io/bbolt"
-	"golang.org/x/time/rate"
 
 	"github.com/torrflix/torrflix/internal/store"
 )
@@ -66,6 +66,7 @@ var (
 	ErrOwnerProfile = errors.New("the owner profile cannot be deleted")
 	ErrPinRequired  = errors.New("this profile is protected by a PIN")
 	ErrInvalidPIN   = errors.New("incorrect PIN")
+	ErrPinLocked    = errors.New("too many incorrect PINs for this profile")
 	ErrInvalidName  = errors.New("profile name must be 1 to 24 characters")
 	ErrInvalidField = errors.New("invalid profile field")
 )
@@ -73,8 +74,18 @@ var (
 // NoAuthBinding is the cookie binding used when authentication is disabled.
 const NoAuthBinding = "noauth"
 
-// SetSecret sets the server secret used to sign the profile cookie.
-func (s *Service) SetSecret(b []byte) { s.secret = b }
+// SetSecret sets the server secret. The profile cookie is signed with a key derived
+// from it for that purpose only, so nothing else signed with the secret (stream
+// tokens use their own derived key) can pass for a profile cookie.
+func (s *Service) SetSecret(b []byte) {
+	s.secret = b
+	s.profileKey = nil
+	if len(b) > 0 {
+		m := hmac.New(sha256.New, b)
+		m.Write([]byte("torrflix/profile-cookie/v1"))
+		s.profileKey = m.Sum(nil)
+	}
+}
 
 // SessionBinding returns the profile-cookie binding for a session token.
 func (s *Service) SessionBinding(token string) string {
@@ -85,7 +96,7 @@ func (s *Service) SessionBinding(token string) string {
 }
 
 func (s *Service) sign(id int, binding string) string {
-	m := hmac.New(sha256.New, s.secret)
+	m := hmac.New(sha256.New, s.profileKey)
 	m.Write([]byte("profile:" + strconv.Itoa(id) + ":" + binding))
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
 }
@@ -104,7 +115,7 @@ func (s *Service) ProfileCookie(id int, binding string, secure bool) http.Cookie
 
 // resolveProfile validates the profile cookie value and loads the profile.
 func (s *Service) resolveProfile(ctx context.Context, cookie, binding string) *store.Profile {
-	if len(s.secret) == 0 {
+	if len(s.secret) == 0 || len(s.profileKey) == 0 {
 		return nil // never accept cookies signed with an empty key
 	}
 	idStr, sig, ok := strings.Cut(cookie, ".")
@@ -196,7 +207,7 @@ func (s *Service) CreateProfile(ctx context.Context, name, avatar string, pin *s
 		if !ValidPIN(*pin) {
 			return nil, ErrInvalidField
 		}
-		h, err := HashPassword(*pin)
+		h, err := hashLimited(ctx, *pin)
 		if err != nil {
 			return nil, err
 		}
@@ -249,19 +260,23 @@ func (s *Service) UpdateProfile(ctx context.Context, id int, name, avatar, pin *
 			if !ValidPIN(*pin) {
 				return nil, ErrInvalidField
 			}
-			h, err := HashPassword(*pin)
+			h, err := hashLimited(ctx, *pin)
 			if err != nil {
 				return nil, err
 			}
 			set = append(set, func(p *store.Profile) { p.PinHash = &h })
 		}
 	}
-	return s.c.Profiles.Update(id, func(p *store.Profile) error {
+	p, err := s.c.Profiles.Update(id, func(p *store.Profile) error {
 		for _, f := range set {
 			f(p)
 		}
 		return nil
 	})
+	if err == nil && pin != nil {
+		s.pinSucceeded(id) // a new (or no) PIN starts with a clean slate
+	}
+	return p, err
 }
 
 // DeleteProfile removes a non-owner profile and its watch progress.
@@ -293,31 +308,76 @@ func (s *Service) VerifySelect(ctx context.Context, id int, pin, ip string) (*st
 	if pin == "" {
 		return nil, ErrPinRequired
 	}
-	if !s.allowPIN(ip + "|" + strconv.Itoa(id)) {
+	if !s.pinLimiters.allow(ip + "|" + strconv.Itoa(id)) {
 		return nil, ErrRateLimited
 	}
-	ok, _ := VerifyPassword(pin, *p.PinHash)
+	if wait := s.pinAttempt(id); wait > 0 {
+		return nil, fmt.Errorf("%w; try again in %s", ErrPinLocked, humanWait(wait))
+	}
+	ok, err := verifyLimited(ctx, pin, *p.PinHash)
+	if err != nil && ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	if !ok {
 		return nil, ErrInvalidPIN
 	}
+	s.pinSucceeded(id)
 	return p, nil
 }
 
-func (s *Service) allowPIN(key string) bool {
+// PIN lockout: after pinFreeFails wrong PINs in a row a profile is locked for
+// pinLockBase, doubling with every further wrong PIN up to pinLockMax, whichever
+// addresses the attempts come from. A right PIN (or a PIN change) resets it.
+const (
+	pinFreeFails = 5
+	pinLockBase  = time.Minute
+	pinLockMax   = time.Hour
+)
+
+type pinState struct {
+	fails int       // attempts since the last right PIN
+	until time.Time // locked until then
+}
+
+// pinAttempt counts an attempt at id's PIN before it is checked (so concurrent guesses
+// can't slip past the limit) and returns how long the profile is still locked (0: go on).
+// pinSucceeded undoes the count when the PIN is right.
+func (s *Service) pinAttempt(id int) time.Duration {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.pinLimiters == nil {
-		s.pinLimiters = map[string]*rate.Limiter{}
+	now := s.now()
+	st := s.pinFails[id]
+	if st == nil {
+		st = &pinState{}
+		s.pinFails[id] = st
 	}
-	l, ok := s.pinLimiters[key]
-	if !ok {
-		l = rate.NewLimiter(rate.Every(12*time.Second), 5) // 5/min
-		s.pinLimiters[key] = l
-		if len(s.pinLimiters) > 10000 {
-			s.pinLimiters = map[string]*rate.Limiter{key: l}
+	if wait := st.until.Sub(now); wait > 0 {
+		return wait
+	}
+	st.fails++
+	if st.fails >= pinFreeFails {
+		lock := pinLockMax
+		if n := st.fails - pinFreeFails; n < 16 {
+			lock = min(pinLockBase<<n, pinLockMax)
 		}
+		st.until = now.Add(lock)
 	}
-	return l.Allow()
+	return 0
+}
+
+func (s *Service) pinSucceeded(id int) {
+	s.mu.Lock()
+	delete(s.pinFails, id)
+	s.mu.Unlock()
+}
+
+// humanWait renders a lockout as whole minutes, rounded up.
+func humanWait(d time.Duration) string {
+	m := int((d + time.Minute - 1) / time.Minute)
+	if m <= 1 {
+		return "a minute"
+	}
+	return strconv.Itoa(m) + " minutes"
 }
 
 // AutoSelect returns the only profile when exactly one exists and it has no PIN.

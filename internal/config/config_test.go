@@ -32,10 +32,14 @@ func TestDefaultsAndEnvOverride(t *testing.T) {
 	t.Setenv("TORRFLIX_TORRENT_INTERFACE", "tun9")
 	t.Setenv("TORRFLIX_AUTH_DISABLED", "true")
 	t.Setenv("TORRFLIX_TRUSTED_PROXIES", "10.0.0.0/8, 192.168.0.0/16")
+	t.Setenv("TORRFLIX_ALLOWED_HOSTS", "flix.example.com, *.example.net")
 	t.Setenv("TORRFLIX_DATA_DIR", filepath.Join(dir, "data"))
 	cfg, err := Load(p)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(cfg.AllowedHosts) != 2 || cfg.AllowedHosts[1] != "*.example.net" {
+		t.Fatalf("allowed hosts %q", cfg.AllowedHosts)
 	}
 	if cfg.Listen != "1.2.3.4:9" || cfg.Torrent.Interface != "tun9" || !cfg.Auth.Disabled || cfg.Torrent.DHT {
 		t.Fatalf("%+v", cfg)
@@ -52,6 +56,7 @@ func TestRenderRoundTrips(t *testing.T) {
 	c.Torrent.DownloadsDir = `C:\Users\me\Movies "x"`
 	c.Torrent.CacheDir = "/mnt/fast/cache"
 	c.Torrent.PlaysCacheMax = "50GiB"
+	c.AllowedHosts = []string{"flix.example.com", "*.example.net"}
 	out := string(Render(c))
 	if strings.Contains(out, "listen_port") {
 		t.Fatal("listen_port was removed from the plan")
@@ -75,6 +80,9 @@ func TestRenderRoundTrips(t *testing.T) {
 	if got.Path != p || got.NewPath != "" || !got.Auth.Disabled || got.Torrent.Interface != "wg0" ||
 		got.Torrent.DownloadsDir != c.Torrent.DownloadsDir || got.Torrent.CacheDir != "/mnt/fast/cache" || got.PlaysCacheMax() != 50<<30 {
 		t.Fatalf("%+v", got)
+	}
+	if len(got.AllowedHosts) != 2 || got.AllowedHosts[0] != "flix.example.com" || got.AllowedHosts[1] != "*.example.net" {
+		t.Fatalf("allowed_hosts %q", got.AllowedHosts)
 	}
 	if !got.Env["data_dir"] || got.Env["torrent.interface"] || len(got.Env) != 1 {
 		t.Fatalf("env keys: %v", got.Env)

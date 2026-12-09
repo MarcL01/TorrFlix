@@ -44,10 +44,13 @@ type Config struct {
 	Listen         string   `toml:"listen"`
 	PublicAddress  string   `toml:"public_address"`
 	TrustedProxies []string `toml:"trusted_proxies"`
-	DataDir        string   `toml:"data_dir"`
-	Auth           Auth     `toml:"auth"`
-	Torrent        Torrent  `toml:"torrent"`
-	FFmpeg         FFmpeg   `toml:"ffmpeg"`
+	// AllowedHosts are extra host names the server answers to while authentication is
+	// disabled or first-run setup is pending ("*.example.com" matches subdomains).
+	AllowedHosts []string `toml:"allowed_hosts"`
+	DataDir      string   `toml:"data_dir"`
+	Auth         Auth     `toml:"auth"`
+	Torrent      Torrent  `toml:"torrent"`
+	FFmpeg       FFmpeg   `toml:"ffmpeg"`
 
 	// Path is the file the config was loaded from ("" when there is none).
 	Path string `toml:"-"`
@@ -278,9 +281,12 @@ func ParseSize(s string) (int64, error) {
 // Render returns c as a commented torrflix.toml. Empty values keep their documented defaults.
 func Render(c Config) []byte {
 	q := func(v string) string { b, _ := json.Marshal(v); return string(b) } // JSON strings are valid TOML basic strings
-	list := make([]string, len(c.TrustedProxies))
-	for i, p := range c.TrustedProxies {
-		list[i] = q(p)
+	qlist := func(l []string) string {
+		out := make([]string, len(l))
+		for i, p := range l {
+			out[i] = q(p)
+		}
+		return strings.Join(out, ", ")
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, `# TorrFlix configuration. Every key can be overridden with TORRFLIX_<SECTION>_<KEY>
@@ -291,6 +297,11 @@ listen = %s
 # Empty: derived from the request (X-Forwarded-* honoured only from trusted_proxies).
 public_address = %s
 trusted_proxies = [%s]
+# While auth is disabled (or first-run setup is pending) TorrFlix only answers to IP addresses,
+# localhost, single-label and local names (*.local, *.lan, *.home.arpa, *.internal, *.ts.net),
+# this machine's host name and public_address: that stops DNS-rebinding attacks from web pages.
+# Add any other host name you open it by, e.g. ["flix.example.com", "*.example.net"].
+allowed_hosts = [%s]
 # Database, torrent metadata and (by default) the streaming cache. Empty: OS data dir/torrflix.
 data_dir = %s
 
@@ -318,7 +329,7 @@ pex = %t
 [ffmpeg]
 # Empty: look up "ffmpeg" on PATH; remux feature disabled if not found.
 path = %s
-`, q(c.Listen), q(c.PublicAddress), strings.Join(list, ", "), q(c.DataDir),
+`, q(c.Listen), q(c.PublicAddress), qlist(c.TrustedProxies), qlist(c.AllowedHosts), q(c.DataDir),
 		c.Auth.Disabled, q(c.Auth.SessionTTL),
 		q(c.Torrent.Interface), q(c.Torrent.DownloadsDir), q(c.Torrent.CacheDir), q(c.Torrent.PlaysCacheMax),
 		c.Torrent.MaxConnections, q(c.Torrent.DownloadRateLimit), c.Torrent.DHT, c.Torrent.PEX,

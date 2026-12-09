@@ -1,14 +1,18 @@
 package meta
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 var imageHosts = map[string]bool{
@@ -17,21 +21,85 @@ var imageHosts = map[string]bool{
 	"image.tmdb.org":         true,
 }
 
-// allowedImage reports whether u may be proxied.
-func (s *Service) allowedImage(r *http.Request, u *url.URL) bool {
-	if u.Scheme != "https" && u.Scheme != "http" {
+// allowedImage reports whether u may be proxied: an image host above on its default
+// port, or anything under the Prowlarr base URL ExtraImageHost returns (same scheme,
+// host and port, and under its path).
+func (s *Service) allowedImage(ctx context.Context, u *url.URL) bool {
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "https" && scheme != "http" || u.User != nil || u.Host == "" || hasDotSegment(u.Path) {
 		return false
 	}
-	h := strings.ToLower(u.Hostname())
-	if imageHosts[h] {
+	if imageHosts[strings.ToLower(u.Hostname())] && (u.Port() == "" || u.Port() == defaultPort(scheme)) {
 		return true
 	}
 	if s.ExtraImageHost != nil {
-		if x := s.ExtraImageHost(r.Context()); x != "" && strings.EqualFold(x, h) {
+		if base := s.ExtraImageHost(ctx); base != "" && underBase(u, base) {
 			return true
 		}
 	}
 	return false
+}
+
+// underBase reports whether u lies under the base URL: same scheme, host and port,
+// and its path inside base's path.
+func underBase(u *url.URL, base string) bool {
+	b, err := url.Parse(strings.TrimSpace(base))
+	if err != nil || b.Host == "" {
+		return false
+	}
+	bs, us := strings.ToLower(b.Scheme), strings.ToLower(u.Scheme)
+	if bs != us || !strings.EqualFold(b.Hostname(), u.Hostname()) || portOf(b) != portOf(u) {
+		return false
+	}
+	prefix := strings.TrimSuffix(b.Path, "/")
+	return prefix == "" || u.Path == prefix || strings.HasPrefix(u.Path, prefix+"/")
+}
+
+func defaultPort(scheme string) string {
+	if scheme == "https" {
+		return "443"
+	}
+	return "80"
+}
+
+func portOf(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	return defaultPort(strings.ToLower(u.Scheme))
+}
+
+// hasDotSegment reports "." or ".." path segments, which a server may resolve to
+// somewhere outside an allowed prefix.
+func hasDotSegment(p string) bool {
+	for _, seg := range strings.Split(p, "/") {
+		if seg == "." || seg == ".." {
+			return true
+		}
+	}
+	return false
+}
+
+// maxImageRedirects bounds the redirects followed for one image.
+const maxImageRedirects = 5
+
+// imageClient is s.hc, checking every redirect against the same allowlist.
+func (s *Service) imageClient() *http.Client {
+	c := &http.Client{Timeout: 10 * time.Second}
+	if s.hc != nil {
+		cp := *s.hc
+		c = &cp
+	}
+	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) >= maxImageRedirects {
+			return errors.New("too many redirects")
+		}
+		if !s.allowedImage(req.Context(), req.URL) {
+			return fmt.Errorf("redirect to %s://%s is not allowed", req.URL.Scheme, req.URL.Host)
+		}
+		return nil
+	}
+	return c
 }
 
 // ImageHandler serves GET /api/img?u=<url> from an on-disk cache (allowlisted hosts only).
@@ -39,7 +107,7 @@ func (s *Service) ImageHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw := r.URL.Query().Get("u")
 		u, err := url.Parse(raw)
-		if raw == "" || err != nil || !s.allowedImage(r, u) {
+		if raw == "" || err != nil || !s.allowedImage(r.Context(), u) {
 			http.Error(w, "image host not allowed", http.StatusForbidden)
 			return
 		}
@@ -64,7 +132,7 @@ func (s *Service) ImageHandler() http.Handler {
 		}
 		req, _ := http.NewRequestWithContext(r.Context(), http.MethodGet, u.String(), nil)
 		req.Header.Set("User-Agent", s.ua)
-		resp, err := s.hc.Do(req)
+		resp, err := s.imageClient().Do(req)
 		if err != nil {
 			http.Error(w, "upstream error", http.StatusBadGateway)
 			return
