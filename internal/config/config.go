@@ -63,7 +63,7 @@ type Config struct {
 // Defaults returns the default configuration.
 func Defaults() Config {
 	return Config{
-		Listen:         "0.0.0.0:8080",
+		Listen:         "0.0.0.0:8470",
 		TrustedProxies: []string{"127.0.0.1/32", "::1/128"},
 		Auth:           Auth{SessionTTL: "720h"},
 		Torrent: Torrent{

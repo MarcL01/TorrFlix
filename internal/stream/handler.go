@@ -34,7 +34,7 @@ type Handler struct {
 	Signer *Signer
 	FFmpeg *FFmpeg
 	Log    *slog.Logger
-	// LocalBase is the loopback base URL (http://127.0.0.1:8080) used for ffprobe.
+	// LocalBase is the loopback base URL (http://127.0.0.1:8470) used for ffprobe.
 	LocalBase string
 	// ConvertedMax caps the disk cache of converted (HLS) segments; 0 means
 	// ConvertedMaxDefault.

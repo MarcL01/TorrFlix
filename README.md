@@ -46,7 +46,7 @@ Download the binary for your platform from the
 
 ```sh
 chmod +x torrflix_linux_amd64 && mv torrflix_linux_amd64 torrflix
-./torrflix            # then open http://localhost:8080
+./torrflix            # then open http://localhost:8470
 ```
 
 Each release has a `sha256sums.txt`, and every binary carries a signed build-provenance
@@ -92,8 +92,8 @@ sudo torrflix service install --user torrflix --config /var/lib/torrflix/torrfli
 sudo torrflix service start
 ```
 
-Then open `http://<server-ip>:8080` for the first-run setup. If a firewall is on, allow the port
-(for example `sudo ufw allow 8080/tcp`).
+Then open `http://<server-ip>:8470` for the first-run setup. If a firewall is on, allow the port
+(for example `sudo ufw allow 8470/tcp`).
 
 **Downloads folder.** The service user has to be able to write to it. The default is
 `/var/lib/torrflix/Downloads/TorrFlix`. To use another disk, create the folder and hand it to the
@@ -122,7 +122,7 @@ instead: `sudo usermod -aG media torrflix`. The group also needs write access.
   restarts TorrFlix if it exits.
 - The unit grants `CAP_NET_RAW`, so binding torrent traffic to a VPN interface works without root.
   The interface doesn't have to be up at boot: TorrFlix waits for it.
-- Environment overrides (`TORRFLIX_LISTEN=127.0.0.1:8080`, …) can go in `/etc/sysconfig/torrflix`,
+- Environment overrides (`TORRFLIX_LISTEN=127.0.0.1:8470`, …) can go in `/etc/sysconfig/torrflix`,
   one `KEY=value` per line. The unit reads that file if it exists, even on Debian/Ubuntu. Restart
   after editing it.
 - To change the unit's flags, `uninstall` and `install` again; editing the unit by hand also works.
@@ -154,7 +154,7 @@ xattr -d com.apple.quarantine ~/Applications/TorrFlix/torrflix     # downloaded 
 ~/Applications/TorrFlix/torrflix service start
 ```
 
-Then open <http://localhost:8080>.
+Then open <http://localhost:8470>.
 
 - **Logs:** `~/torrflix.err.log`.
 - **Stop or remove:** `torrflix service stop` and `torrflix service uninstall` (full path as above).
@@ -194,7 +194,7 @@ Register-ScheduledTask -TaskName "TorrFlix" -InputObject $task
 Start-ScheduledTask -TaskName "TorrFlix"
 ```
 
-Then open <http://localhost:8080>.
+Then open <http://localhost:8470>.
 
 - **Stop / start:** `Stop-ScheduledTask TorrFlix` / `Start-ScheduledTask TorrFlix`.
 - **Upgrade:** stop the task, replace `torrflix.exe`, run `Unblock-File` on it, then start the task.
@@ -227,11 +227,11 @@ Config is TOML (`--config path`, `$TORRFLIX_CONFIG`, `./torrflix.toml`, then the
 First-run setup creates it; see [`torrflix.example.toml`](torrflix.example.toml) for every key.
 Restart TorrFlix after editing it. Every key can be overridden with an
 environment variable `TORRFLIX_<SECTION>_<KEY>` (e.g. `TORRFLIX_TORRENT_INTERFACE=wg0`,
-`TORRFLIX_LISTEN=127.0.0.1:8080`); setup shows those as locked.
+`TORRFLIX_LISTEN=127.0.0.1:8470`); setup shows those as locked.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `listen` | `0.0.0.0:8080` | HTTP listen address |
+| `listen` | `0.0.0.0:8470` | HTTP listen address |
 | `public_address` | empty | External base URL for cast / m3u / external-player links; derived from the request when empty |
 | `trusted_proxies` | loopback | CIDRs whose `X-Forwarded-*` headers are honoured. `X-Forwarded-For` is read from the right: the client is the nearest address that isn't a trusted proxy |
 | `allowed_hosts` | empty | While `auth.disabled` is on or first-run setup is pending, TorrFlix only answers to IP addresses, `localhost`, single-label and local names (`*.local`, `*.lan`, `*.home.arpa`, `*.internal`, `*.ts.net`), this machine's host name and `public_address`; other host names get **421** (this blocks DNS-rebinding attacks from web pages). List any other name you open it by, e.g. `["flix.example.com", "*.example.net"]` (`TORRFLIX_ALLOWED_HOSTS=flix.example.com,*.example.net`) |
@@ -260,7 +260,7 @@ Caddy:
 
 ```
 flix.example.com {
-    reverse_proxy 127.0.0.1:8080 {
+    reverse_proxy 127.0.0.1:8470 {
         flush_interval -1
     }
 }
@@ -270,7 +270,7 @@ nginx:
 
 ```nginx
 location / {
-    proxy_pass http://127.0.0.1:8080;
+    proxy_pass http://127.0.0.1:8470;
     proxy_set_header Host $host;
     proxy_set_header X-Forwarded-For $remote_addr;
     proxy_set_header X-Forwarded-Proto $scheme;
@@ -279,6 +279,19 @@ location / {
     proxy_read_timeout 1h;
 }
 ```
+
+Cloudflare Tunnel (`cloudflared` on the same machine; loopback is trusted by default):
+
+```yaml
+ingress:
+  - hostname: flix.example.com
+    service: http://127.0.0.1:8470
+  - service: http_status:404
+```
+
+Point TorrFlix at Prowlarr's local address (`http://127.0.0.1:9696`), not a public tunnel
+hostname: Prowlarr can take up to a minute fetching a release from a Cloudflare-protected
+indexer, and Cloudflare gives up on a request after 100 seconds.
 
 Keep the proxy address in `trusted_proxies` and set `public_address` if you use cast or
 external players.
@@ -302,7 +315,7 @@ the normal route.
 Requirements: Go 1.27+, Node 24 (what CI uses) and pnpm (the version is pinned in `web/package.json`).
 
 ```sh
-go run ./cmd/torrflix --config ./torrflix.toml   # backend on :8080
+go run ./cmd/torrflix --config ./torrflix.toml   # backend on :8470
 pnpm -C web install && pnpm -C web dev           # UI on :5173, proxies the API and stream routes
 go run ./cmd/torrflix openapi > web/openapi.json && pnpm -C web gen:api   # after API changes
 ```

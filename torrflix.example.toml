@@ -1,7 +1,7 @@
 # TorrFlix configuration. Every key can be overridden with TORRFLIX_<SECTION>_<KEY>
 # environment variables, e.g. TORRFLIX_TORRENT_INTERFACE=wg0. Restart TorrFlix after editing.
 
-listen = "0.0.0.0:8080"
+listen = "0.0.0.0:8470"
 # Used for cast / external-player / m3u URLs, e.g. "https://flix.example.com".
 # Empty: derived from the request (X-Forwarded-* honoured only from trusted_proxies).
 public_address = ""
