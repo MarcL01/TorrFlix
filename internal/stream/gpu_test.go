@@ -35,7 +35,7 @@ func TestRemuxArgsNVENC(t *testing.T) {
 	}
 	// The whole conversion on the GPU: no -pix_fmt (the frames live on the GPU), scale_cuda instead.
 	a = RemuxArgs(RemuxOptions{Input: "in", Video: VideoH264, GPU: &GPU{Preset: "p4", Decode: true, Scale: true}})
-	if !hasSeq(a, "-hwaccel", "cuda", "-hwaccel_output_format", "cuda", "-i") || !hasSeq(a, "-vf", scaleCUDA) || slices.Contains(a, "-pix_fmt") {
+	if !hasSeq(a, "-hwaccel", "cuda", "-hwaccel_output_format", "cuda", "-i") || !hasSeq(a, "-vf", scaleCUDA(DefaultMaxWidth)) || slices.Contains(a, "-pix_fmt") {
 		t.Errorf("all on the GPU: %q", a)
 	}
 	// No CUDA decoding: NVENC only.
@@ -53,6 +53,24 @@ func TestRemuxArgsNVENC(t *testing.T) {
 	f = &FFmpeg{GPU: g}
 	if f.gpuFor(VideoH264) != g || f.gpuFor(VideoCopy) != nil || f.Encoder() != EncoderNVENC {
 		t.Error("gpuFor/Encoder")
+	}
+}
+
+func TestRemuxArgsMaxWidth(t *testing.T) {
+	// Default: the 1080p cap, on the CPU and the GPU.
+	if a := RemuxArgs(RemuxOptions{Input: "in", Video: VideoH264}); !hasSeq(a, "-vf", "scale=w='trunc(min(1920,iw)/2)*2':h=-2") {
+		t.Errorf("default: %q", a)
+	}
+	a := RemuxArgs(RemuxOptions{Input: "in", Video: VideoH264, MaxWidth: 1280})
+	if !hasSeq(a, "-vf", "scale=w='trunc(min(1280,iw)/2)*2':h=-2") || !hasSeq(a, "-c:v", EncoderCPU) {
+		t.Errorf("720p on the CPU: %q", a)
+	}
+	a = RemuxArgs(RemuxOptions{Input: "in", Video: VideoH264, MaxWidth: 2560, GPU: &GPU{Preset: "p4", Decode: true, Scale: true}})
+	if !hasSeq(a, "-vf", "scale_cuda=w='trunc(min(2560,iw)/2)*2':h=-2:format=yuv420p") || !hasSeq(a, "-maxrate", "20M", "-bufsize", "40M") {
+		t.Errorf("1440p on the GPU: %q", a)
+	}
+	if a := RemuxArgs(RemuxOptions{Input: "in", Video: VideoH264, MaxWidth: 1280, GPU: &GPU{Preset: "p4"}}); !hasSeq(a, "-maxrate", "6M") {
+		t.Errorf("720p NVENC rate cap: %q", a)
 	}
 }
 

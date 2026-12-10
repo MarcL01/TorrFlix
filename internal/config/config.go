@@ -41,6 +41,21 @@ type FFmpeg struct {
 	// NVENC when it works, else the CPU), "nvenc" (same, but say so loudly when
 	// the GPU can't be used) or "none" (always the CPU).
 	HWAccel string `toml:"hwaccel"`
+	// MaxResolution caps video converted to H.264: "720p", "1080p", "1440p" or
+	// "2160p" ("4k"). Lower is faster to convert and lighter to stream.
+	MaxResolution string `toml:"max_resolution"`
+}
+
+// resolutions maps max_resolution to the widest converted video it allows
+// (a width cap keeps widescreen films at full width: 1920x800 is "1080p").
+var resolutions = map[string]int{"720p": 1280, "1080p": 1920, "1440p": 2560, "2160p": 3840}
+
+// ConvertWidth is the widest video conversion may produce.
+func (c *Config) ConvertWidth() int {
+	if w, ok := resolutions[c.FFmpeg.MaxResolution]; ok {
+		return w
+	}
+	return 1920
 }
 
 // HWAccel values.
@@ -83,7 +98,7 @@ func Defaults() Config {
 			DHT:            true,
 			PEX:            true,
 		},
-		FFmpeg: FFmpeg{HWAccel: HWAccelAuto},
+		FFmpeg: FFmpeg{HWAccel: HWAccelAuto, MaxResolution: "1080p"},
 	}
 }
 
@@ -213,6 +228,19 @@ func (c *Config) resolve() error {
 	case HWAccelAuto, HWAccelNVENC, HWAccelNone:
 	default:
 		return fmt.Errorf("ffmpeg.hwaccel: %q is not auto, nvenc or none", c.FFmpeg.HWAccel)
+	}
+	switch r := strings.ToLower(strings.TrimSpace(c.FFmpeg.MaxResolution)); r {
+	case "":
+		c.FFmpeg.MaxResolution = "1080p"
+	case "4k", "uhd":
+		c.FFmpeg.MaxResolution = "2160p"
+	case "2k", "qhd":
+		c.FFmpeg.MaxResolution = "1440p"
+	default:
+		if _, ok := resolutions[r]; !ok {
+			return fmt.Errorf("ffmpeg.max_resolution: %q is not 720p, 1080p, 1440p or 2160p", c.FFmpeg.MaxResolution)
+		}
+		c.FFmpeg.MaxResolution = r
 	}
 	return nil
 }
@@ -352,11 +380,14 @@ path = %s
 # works and the CPU otherwise; "nvenc" is the same but warns when the GPU can't be
 # used; "none" always uses the CPU.
 hwaccel = %s
+# Largest video TorrFlix converts to: "720p", "1080p", "1440p" or "2160p". Lower
+# converts faster and streams lighter; higher needs a fast CPU or a GPU.
+max_resolution = %s
 `, q(c.Listen), q(c.PublicAddress), qlist(c.TrustedProxies), qlist(c.AllowedHosts), q(c.DataDir),
 		c.Auth.Disabled, q(c.Auth.SessionTTL),
 		q(c.Torrent.Interface), q(c.Torrent.DownloadsDir), q(c.Torrent.CacheDir), q(c.Torrent.PlaysCacheMax),
 		c.Torrent.MaxConnections, q(c.Torrent.DownloadRateLimit), c.Torrent.DHT, c.Torrent.PEX,
-		q(c.FFmpeg.Path), q(c.FFmpeg.HWAccel))
+		q(c.FFmpeg.Path), q(c.FFmpeg.HWAccel), q(c.FFmpeg.MaxResolution))
 	return []byte(b.String())
 }
 

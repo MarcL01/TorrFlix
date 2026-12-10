@@ -255,6 +255,7 @@ environment variable `TORRFLIX_<SECTION>_<KEY>` (e.g. `TORRFLIX_TORRENT_INTERFAC
 | `torrent.dht`, `torrent.pex` | `true` | Peer discovery |
 | `ffmpeg.path` | empty | ffmpeg for files the device can't decode (video converted to H.264, audio to AAC); looked up on `PATH` when empty, with `ffprobe` next to it. Not needed for MKVs the device can decode |
 | `ffmpeg.hwaccel` | `auto` | Encoder for converted video: `auto` uses an NVIDIA GPU (NVENC) when one passes a test at startup and the CPU otherwise; `nvenc` is the same but logs a warning when the GPU can't be used; `none` always uses the CPU |
+| `ffmpeg.max_resolution` | `1080p` | Largest video TorrFlix converts to: `720p`, `1080p`, `1440p` or `2160p` (`4k`). Wider video is scaled down to it (by width, so widescreen films keep their shape). Lower converts faster and streams lighter, good for a CPU-only server; `1440p` suits a GPU. Video the device plays as-is isn't converted, so it isn't affected |
 
 There is no inbound listen port: TorrFlix only makes outbound peer connections.
 

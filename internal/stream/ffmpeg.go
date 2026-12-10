@@ -22,6 +22,21 @@ type FFmpeg struct {
 	// GPUError says why not when the GPU was wanted (hwaccel auto or nvenc).
 	GPU      *GPU
 	GPUError string
+	// MaxWidth caps converted video (0: DefaultMaxWidth); MaxResolution is the
+	// ffmpeg.max_resolution it came from ("1080p"), for display.
+	MaxWidth      int
+	MaxResolution string
+}
+
+// DefaultMaxWidth is the 1080p cap converted video gets unless configured otherwise.
+const DefaultMaxWidth = 1920
+
+// maxWidth is the configured cap for converted video.
+func (f *FFmpeg) maxWidth() int {
+	if f == nil || f.MaxWidth <= 0 {
+		return DefaultMaxWidth
+	}
+	return f.MaxWidth
 }
 
 // Encoder is the H.264 encoder used for converted video.
@@ -166,6 +181,8 @@ type RemuxOptions struct {
 	AudioAAC bool    // re-encode audio to stereo AAC (else copy it)
 	// GPU encodes VideoH264 with NVENC (and decodes with CUDA when it can); nil: the CPU.
 	GPU *GPU
+	// MaxWidth shrinks wider VideoH264 output to this width (0: DefaultMaxWidth).
+	MaxWidth int
 	// KeepTime keeps timestamps where they are in the file (Start included)
 	// instead of starting at 0, so HLS segments land on the playlist's timeline.
 	KeepTime bool
@@ -194,23 +211,27 @@ func RemuxArgs(o RemuxOptions) []string {
 		a = append(a, "-hwaccel", "cuda")
 	}
 	a = append(a, "-i", o.Input, "-map", "0:v:0", "-map", "0:a:0?")
+	width := o.MaxWidth
+	if width <= 0 {
+		width = DefaultMaxWidth
+	}
 	switch o.Video {
 	case VideoH264:
 		if gpu != nil {
-			a = append(a, nvencArgs(gpu.Preset)...)
+			a = append(a, nvencArgs(gpu.Preset, width)...)
 			if gpu.Scale {
-				a = append(a, "-vf", scaleCUDA)
+				a = append(a, "-vf", scaleCUDA(width))
 			} else {
-				a = append(a, "-pix_fmt", "yuv420p", "-vf", "scale=w='trunc(min(1920,iw)/2)*2':h=-2")
+				a = append(a, "-pix_fmt", "yuv420p", "-vf", scaleCPU(width))
 			}
 			// Forced keyframes must be IDR frames to start an HLS segment.
 			a = append(a, "-force_key_frames", "expr:gte(t,n_forced*2)", "-forced-idr", "1")
 			break
 		}
-		// Fast enough to stay ahead of playback on most CPUs; capped at 1080p, and
-		// a keyframe (so a new fragment) every 2 seconds for a quick start.
+		// Fast enough to stay ahead of 1080p playback on most CPUs, and a keyframe
+		// (so a new fragment) every 2 seconds for a quick start.
 		a = append(a, "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-profile:v", "high",
-			"-pix_fmt", "yuv420p", "-vf", "scale=w='trunc(min(1920,iw)/2)*2':h=-2",
+			"-pix_fmt", "yuv420p", "-vf", scaleCPU(width),
 			"-force_key_frames", "expr:gte(t,n_forced*2)")
 	case VideoHVC1:
 		a = append(a, "-c:v", "copy", "-tag:v", "hvc1")

@@ -262,6 +262,9 @@
           "gpu": {
             "type": "string"
           },
+          "maxResolution": {
+            "type": "string"
+          },
           "noGpu": {
             "type": "string"
           },

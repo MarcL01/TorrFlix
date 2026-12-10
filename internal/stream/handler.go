@@ -173,7 +173,7 @@ func (h *Handler) remux(w http.ResponseWriter, r *http.Request, tid, idx int) {
 		}
 		return cmd, stdout, stderr, cmd.Start()
 	}
-	o.GPU = h.FFmpeg.gpuFor(o.Video)
+	o.GPU, o.MaxWidth = h.FFmpeg.gpuFor(o.Video), h.FFmpeg.maxWidth()
 	cmd, stdout, stderr, err := start(o)
 	if err != nil {
 		http.Error(w, err.Error(), 500)

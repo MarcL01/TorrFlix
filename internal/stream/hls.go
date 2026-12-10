@@ -141,6 +141,7 @@ type hlsSession struct {
 	input    string                                          // URL ffmpeg reads
 	ffmpeg   string                                          // ffmpeg binary
 	gpu      *GPU                                            // encode H.264 on this GPU (nil: the CPU)
+	maxWidth int                                             // shrink converted video wider than this
 	launch   func(ctx context.Context, p *hlsProducer) error // runs a producer (replaced in tests)
 	onFailed func(err error, stderr string)
 	dir      string       // on-disk segment cache ("" = none)
@@ -418,7 +419,7 @@ func (s *hlsSession) stop() {
 // ---- producing segments ------------------------------------------------------
 
 func (s *hlsSession) runFFmpeg(ctx context.Context, p *hlsProducer) error {
-	o := RemuxOptions{Input: s.input, Video: s.key.mode, AudioAAC: s.info.Audio != "aac", KeepTime: true}
+	o := RemuxOptions{Input: s.input, Video: s.key.mode, AudioAAC: s.info.Audio != "aac", KeepTime: true, MaxWidth: s.maxWidth}
 	if p.from > 0 {
 		o.Start = s.bounds[p.from]
 		if s.key.mode != VideoH264 {
@@ -732,12 +733,16 @@ func (h *Handler) hlsSession(key hlsKey, info ProbeInfo, infoHash string) (*hlsS
 	}
 	s := newHLSSession(key, info)
 	if root := h.convertedRoot(); root != "" && infoHash != "" {
-		s.useDisk(filepath.Join(root, infoHash, fmt.Sprintf("%d-%s", key.idx, key.mode)))
+		name := fmt.Sprintf("%d-%s", key.idx, key.mode)
+		if w := h.FFmpeg.maxWidth(); key.mode == VideoH264 && w != DefaultMaxWidth {
+			name += "-" + strconv.Itoa(w) // converted at another size: don't mix their segments
+		}
+		s.useDisk(filepath.Join(root, infoHash, name))
 	}
 	tok := h.Signer.Sign(Claims{TorrentID: key.tid, FileIndex: key.idx, Expires: time.Now().Add(TokenTTL)})
 	s.input = fmt.Sprintf("%s/s/%s/media", h.LocalBase, tok)
 	s.ffmpeg = h.FFmpeg.Path
-	s.gpu = h.FFmpeg.gpuFor(key.mode)
+	s.gpu, s.maxWidth = h.FFmpeg.gpuFor(key.mode), h.FFmpeg.maxWidth()
 	s.onFailed = func(err error, stderr string) {
 		h.Log.Warn("hls ffmpeg", "torrent", key.tid, "file", key.idx, "mode", key.mode, "err", err, "ffmpeg", strings.TrimSpace(stderr))
 	}

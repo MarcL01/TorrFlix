@@ -140,3 +140,20 @@ func TestHWAccel(t *testing.T) {
 		}
 	}
 }
+
+func TestMaxResolution(t *testing.T) {
+	t.Setenv("TORRFLIX_DATA_DIR", t.TempDir())
+	p := filepath.Join(t.TempDir(), "torrflix.toml")
+	for in, want := range map[string]int{"": 1920, "720p": 1280, "1440P": 2560, "4k": 3840, "2k": 2560, "2160p": 3840, "480p": 0} {
+		if err := os.WriteFile(p, []byte("[ffmpeg]\nmax_resolution = \""+in+"\"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		got, err := Load(p)
+		switch {
+		case want == 0 && err == nil:
+			t.Errorf("max_resolution %q: accepted", in)
+		case want != 0 && (err != nil || got.ConvertWidth() != want):
+			t.Errorf("max_resolution %q: got %d, %v; want %d", in, got.ConvertWidth(), err, want)
+		}
+	}
+}

@@ -402,11 +402,14 @@ function ServerPanel() {
                 <Zap className="size-3" /> GPU · {s.ffmpeg.gpu || 'NVIDIA'} (NVENC)
               </Chip>
             ) : (
-              <>
-                CPU (libx264)
-                {s.ffmpeg.noGpu && <span className="block text-white/60">No GPU encoding: {s.ffmpeg.noGpu}</span>}
-              </>
+              'CPU (libx264)'
             )}
+            {s.ffmpeg.maxResolution && (
+              <span className="block text-white/60">
+                Up to {s.ffmpeg.maxResolution} — larger video is scaled down when it has to be converted
+              </span>
+            )}
+            {s.ffmpeg.encoder !== 'h264_nvenc' && s.ffmpeg.noGpu && <span className="block text-white/60">No GPU encoding: {s.ffmpeg.noGpu}</span>}
           </Row>
         )}
         <Row k="Authentication">{s.authDisabled ? 'Disabled (trusted reverse proxy)' : 'Built-in admin account'}</Row>

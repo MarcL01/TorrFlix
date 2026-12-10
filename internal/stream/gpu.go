@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -62,20 +63,38 @@ const (
 	EncoderNVENC = "h264_nvenc"
 )
 
-// nvencArgs are the h264_nvenc settings: constant quality, as on the CPU, capped
-// so a busy scene can't flood a slow uplink, with B-frames and lookahead (which
-// every NVENC generation since Pascal has) to spend the bits well.
-func nvencArgs(preset string) []string {
+// nvencArgs are the h264_nvenc settings for video up to width pixels wide:
+// constant quality, as on the CPU, capped so a busy scene can't flood a slow
+// uplink, with B-frames and lookahead (which every NVENC generation since
+// Pascal has) to spend the bits well.
+func nvencArgs(preset string, width int) []string {
+	maxrate := 12
+	switch {
+	case width <= 1280:
+		maxrate = 6
+	case width > 2560:
+		maxrate = 35
+	case width > 1920:
+		maxrate = 20
+	}
 	a := []string{"-c:v", EncoderNVENC, "-preset", preset}
 	if strings.HasPrefix(preset, "p") {
 		a = append(a, "-tune", "hq") // arrived with the p1-p7 presets
 	}
-	return append(a, "-rc", "vbr", "-cq", "24", "-b:v", "0", "-maxrate", "12M", "-bufsize", "24M",
+	return append(a, "-rc", "vbr", "-cq", "24", "-b:v", "0",
+		"-maxrate", strconv.Itoa(maxrate)+"M", "-bufsize", strconv.Itoa(2*maxrate)+"M",
 		"-bf", "3", "-rc-lookahead", "20", "-profile:v", "high")
 }
 
-// scaleCUDA is the GPU version of the CPU path's 1080p cap, ending in 8-bit 4:2:0.
-const scaleCUDA = "scale_cuda=w='trunc(min(1920,iw)/2)*2':h=-2:format=yuv420p"
+// scaleCUDA is the GPU version of scaleCPU, ending in 8-bit 4:2:0.
+func scaleCUDA(width int) string {
+	return fmt.Sprintf("scale_cuda=w='trunc(min(%d,iw)/2)*2':h=-2:format=yuv420p", width)
+}
+
+// scaleCPU shrinks video wider than width, keeping its shape (and even dimensions).
+func scaleCPU(width int) string {
+	return fmt.Sprintf("scale=w='trunc(min(%d,iw)/2)*2':h=-2", width)
+}
 
 // gpuProbeTimeout bounds each test run: a wedged driver mustn't hold up startup.
 const gpuProbeTimeout = 15 * time.Second
@@ -104,7 +123,7 @@ func detectNVENC(ffmpeg string) (*GPU, error) {
 	var last error
 	// p1-p7 arrived with ffmpeg 4.3 / NVENC SDK 10; older builds only know the named presets.
 	for _, preset := range []string{"p4", "fast"} {
-		args := append(slices.Clone(src), nvencArgs(preset)...)
+		args := append(slices.Clone(src), nvencArgs(preset, DefaultMaxWidth)...)
 		if last = runProbe(ffmpeg, append(args, "-pix_fmt", "yuv420p", "-y", clip)...); last == nil {
 			g.Preset = preset
 			break
@@ -125,7 +144,8 @@ func detectNVENC(ffmpeg string) (*GPU, error) {
 			clip = hevc
 		}
 	}
-	args := append([]string{"-hwaccel", "cuda", "-hwaccel_output_format", "cuda", "-i", clip, "-vf", scaleCUDA}, nvencArgs(g.Preset)...)
+	args := append([]string{"-hwaccel", "cuda", "-hwaccel_output_format", "cuda", "-i", clip, "-vf", scaleCUDA(DefaultMaxWidth)},
+		nvencArgs(g.Preset, DefaultMaxWidth)...)
 	g.Scale = runProbe(ffmpeg, append(args, "-f", "null", "-")...) == nil
 	return g, nil
 }

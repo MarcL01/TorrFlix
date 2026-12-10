@@ -42,3 +42,6 @@ path = ""
 # works and the CPU otherwise; "nvenc" is the same but warns when the GPU can't be
 # used; "none" always uses the CPU.
 hwaccel = "auto"
+# Largest video TorrFlix converts to: "720p", "1080p", "1440p" or "2160p". Lower
+# converts faster and streams lighter; higher needs a fast CPU or a GPU.
+max_resolution = "1080p"

@@ -137,6 +137,7 @@ func New(ctx context.Context, cfg config.Config, version string, ui fs.FS, log *
 	a.Engine = eng
 
 	ff := stream.DetectFFmpeg(cfg.FFmpeg.Path, cfg.FFmpeg.HWAccel)
+	ff.MaxWidth, ff.MaxResolution = cfg.ConvertWidth(), cfg.FFmpeg.MaxResolution
 	logEncoder(log, ff, cfg.FFmpeg.HWAccel)
 	ln, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
@@ -302,12 +303,13 @@ func logEncoder(log *slog.Logger, ff *stream.FFmpeg, hwaccel string) {
 	switch {
 	case !ff.Available:
 	case ff.GPU != nil:
-		log.Info("converting video on the GPU", "encoder", stream.EncoderNVENC, "gpu", ff.GPU.Name, "gpu_decode", ff.GPU.Decode)
+		log.Info("converting video on the GPU", "encoder", stream.EncoderNVENC, "gpu", ff.GPU.Name, "gpu_decode", ff.GPU.Decode,
+			"all_on_gpu", ff.GPU.Scale, "max_resolution", ff.MaxResolution)
 	case hwaccel == config.HWAccelNVENC:
 		log.Warn("ffmpeg.hwaccel is nvenc but the GPU can't be used; converting video on the CPU", "reason", ff.GPUError)
 	case hwaccel == config.HWAccelNone:
-		log.Info("converting video on the CPU (ffmpeg.hwaccel = none)", "encoder", stream.EncoderCPU)
+		log.Info("converting video on the CPU (ffmpeg.hwaccel = none)", "encoder", stream.EncoderCPU, "max_resolution", ff.MaxResolution)
 	default:
-		log.Info("converting video on the CPU", "encoder", stream.EncoderCPU, "no_gpu", ff.GPUError)
+		log.Info("converting video on the CPU", "encoder", stream.EncoderCPU, "max_resolution", ff.MaxResolution, "no_gpu", ff.GPUError)
 	}
 }
