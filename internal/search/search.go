@@ -351,6 +351,12 @@ func (s *Service) rawSearch(ctx context.Context, query, kind string, explicit []
 	if src == SourceCache {
 		return nil, asked{}, nil
 	}
+	// Indexer searches may each take up to a minute and a half: fail in seconds
+	// instead when Prowlarr itself isn't answering.
+	if err := c.Ping(ctx); err != nil {
+		s.setStatus(false, "", err)
+		return nil, asked{}, err
+	}
 	p := prowlarr.SearchParams{Query: query, Limit: 100}
 	switch kind {
 	case "movie":

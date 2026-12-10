@@ -239,6 +239,47 @@ func friendly(err error) error {
 	return err
 }
 
+// pingTimeout bounds the up-front check that Prowlarr answers at all.
+const pingTimeout = 5 * time.Second
+
+// Ping checks quickly that Prowlarr answers (its /ping needs no API key), so a
+// stopped Prowlarr, or a tunnel or proxy in front of it with nothing behind,
+// fails in seconds instead of after a long wait. Any answer that isn't a server
+// error counts: an old Prowlarr without /ping still answers 404.
+func (c *Client) Ping(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, pingTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/ping", nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("User-Agent", c.ua)
+	where := c.base
+	if u, err := url.Parse(c.base); err == nil {
+		where = u.Host
+	}
+	resp, err := c.hc.Do(req)
+	if err != nil {
+		why := "no answer within " + pingTimeout.String()
+		var ue *url.Error
+		if !errors.Is(err, context.DeadlineExceeded) && errors.As(err, &ue) && !ue.Timeout() {
+			why = ue.Err.Error()
+		}
+		return kindError(ErrUnreachable, fmt.Sprintf("Prowlarr isn't responding at %s (%s); check that it is running", where, why))
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 500 {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		msg := readable(string(b))
+		if msg != "" {
+			msg = ": " + msg
+		}
+		return kindError(ErrUnreachable, fmt.Sprintf("Prowlarr isn't responding at %s (HTTP %d%s); check that it is running",
+			where, resp.StatusCode, msg))
+	}
+	return nil
+}
+
 // Status tests the connection.
 func (c *Client) Status(ctx context.Context) (Status, error) {
 	var s Status
@@ -336,6 +377,13 @@ func (c *Client) ResolveRelease(ctx context.Context, r Result) (Resolved, error)
 	}
 	if r.DownloadURL == "" {
 		return Resolved{}, kindError(ErrBadDownload, "release has no magnet or download link")
+	}
+	if u, err := url.Parse(r.DownloadURL); err == nil && origin(u) == c.origin {
+		// Fetching the link can take a minute (Prowlarr asks the indexer's site);
+		// find out first, in seconds, whether Prowlarr is there at all.
+		if err := c.Ping(ctx); err != nil {
+			return Resolved{}, err
+		}
 	}
 	return c.ResolveDownloadURL(ctx, r.DownloadURL)
 }
