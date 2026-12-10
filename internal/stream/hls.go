@@ -140,6 +140,8 @@ type hlsSession struct {
 	bounds   []float64
 	input    string                                          // URL ffmpeg reads
 	ffmpeg   string                                          // ffmpeg binary
+	gpu      *GPU                                            // encode H.264 on this GPU (nil: the CPU)
+	maxWidth int                                             // shrink converted video wider than this
 	launch   func(ctx context.Context, p *hlsProducer) error // runs a producer (replaced in tests)
 	onFailed func(err error, stderr string)
 	dir      string       // on-disk segment cache ("" = none)
@@ -417,7 +419,7 @@ func (s *hlsSession) stop() {
 // ---- producing segments ------------------------------------------------------
 
 func (s *hlsSession) runFFmpeg(ctx context.Context, p *hlsProducer) error {
-	o := RemuxOptions{Input: s.input, Video: s.key.mode, AudioAAC: s.info.Audio != "aac", KeepTime: true}
+	o := RemuxOptions{Input: s.input, Video: s.key.mode, AudioAAC: s.info.Audio != "aac", KeepTime: true, MaxWidth: s.maxWidth}
 	if p.from > 0 {
 		o.Start = s.bounds[p.from]
 		if s.key.mode != VideoH264 {
@@ -427,25 +429,61 @@ func (s *hlsSession) runFFmpeg(ctx context.Context, p *hlsProducer) error {
 			o.Start += 0.25
 		}
 	}
-	cmd := exec.CommandContext(ctx, s.ffmpeg, RemuxArgs(o)...)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		return err
+	s.mu.Lock()
+	o.GPU = s.gpu
+	s.mu.Unlock()
+	stderr, produced, err, werr := s.ffmpegOnce(ctx, p, o)
+	for !produced && werr != nil && o.GPU != nil && o.Video == VideoH264 && ctx.Err() == nil {
+		// The GPU couldn't take it (a source NVDEC can't decode, every NVENC
+		// session busy) before a single segment came out: step down, and stay
+		// there for the rest of this session so seeks don't try again.
+		o.GPU = o.GPU.fallback()
+		s.mu.Lock()
+		s.gpu = o.GPU
+		s.mu.Unlock()
+		if s.onFailed != nil {
+			s.onFailed(fmt.Errorf("GPU conversion failed, retrying on %s: %w", gpuMode(o.GPU), werr), stderr)
+		}
+		stderr, produced, err, werr = s.ffmpegOnce(ctx, p, o)
 	}
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	err = s.consume(ctx, p, out)
-	werr := cmd.Wait()
 	if ctx.Err() == nil && werr != nil && s.onFailed != nil {
-		s.onFailed(werr, stderr.String())
+		s.onFailed(werr, stderr)
 	}
 	if err == nil {
 		err = werr
 	}
 	return err
+}
+
+// ffmpegOnce runs ffmpeg once, filing what it writes: err is from reading its
+// output, werr how ffmpeg exited, produced whether it wrote anything at all.
+func (s *hlsSession) ffmpegOnce(ctx context.Context, p *hlsProducer, o RemuxOptions) (stderr string, produced bool, err, werr error) {
+	cmd := exec.CommandContext(ctx, s.ffmpeg, RemuxArgs(o)...)
+	var eb bytes.Buffer
+	cmd.Stderr = &eb
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return "", false, err, nil
+	}
+	if err := cmd.Start(); err != nil {
+		return "", false, err, nil
+	}
+	cr := &countReader{r: out}
+	err = s.consume(ctx, p, cr)
+	werr = cmd.Wait()
+	return eb.String(), cr.n > 0, err, werr
+}
+
+// countReader counts the bytes read through it.
+type countReader struct {
+	r io.Reader
+	n int64
+}
+
+func (c *countReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += int64(n)
+	return n, err
 }
 
 // consume reads fragmented MP4 from r: the init segment (ftyp+moov) and then
@@ -695,11 +733,16 @@ func (h *Handler) hlsSession(key hlsKey, info ProbeInfo, infoHash string) (*hlsS
 	}
 	s := newHLSSession(key, info)
 	if root := h.convertedRoot(); root != "" && infoHash != "" {
-		s.useDisk(filepath.Join(root, infoHash, fmt.Sprintf("%d-%s", key.idx, key.mode)))
+		name := fmt.Sprintf("%d-%s", key.idx, key.mode)
+		if w := h.FFmpeg.maxWidth(); key.mode == VideoH264 && w != DefaultMaxWidth {
+			name += "-" + strconv.Itoa(w) // converted at another size: don't mix their segments
+		}
+		s.useDisk(filepath.Join(root, infoHash, name))
 	}
 	tok := h.Signer.Sign(Claims{TorrentID: key.tid, FileIndex: key.idx, Expires: time.Now().Add(TokenTTL)})
 	s.input = fmt.Sprintf("%s/s/%s/media", h.LocalBase, tok)
 	s.ffmpeg = h.FFmpeg.Path
+	s.gpu, s.maxWidth = h.FFmpeg.gpuFor(key.mode), h.FFmpeg.maxWidth()
 	s.onFailed = func(err error, stderr string) {
 		h.Log.Warn("hls ffmpeg", "torrent", key.tid, "file", key.idx, "mode", key.mode, "err", err, "ffmpeg", strings.TrimSpace(stderr))
 	}

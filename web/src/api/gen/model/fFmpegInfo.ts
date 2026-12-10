@@ -9,5 +9,9 @@
 
 export interface FFmpegInfo {
   available: boolean;
+  encoder?: string;
+  gpu?: string;
+  maxResolution?: string;
+  noGpu?: string;
   version?: string;
 }

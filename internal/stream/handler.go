@@ -151,36 +151,53 @@ func (h *Handler) remux(w http.ResponseWriter, r *http.Request, tid, idx int) {
 		return
 	}
 	defer m.Close()
-	cmd := exec.CommandContext(r.Context(), h.FFmpeg.Path)
-	if h.LocalBase != "" {
+	pipe := h.LocalBase == ""
+	if !pipe {
 		// Read over our own range-capable HTTP stream, so ffmpeg can jump straight
 		// to the start position (and to the index at the end of an MP4).
 		tok := h.Signer.Sign(Claims{TorrentID: tid, FileIndex: idx, Expires: time.Now().Add(TokenTTL)})
 		o.Input = fmt.Sprintf("%s/s/%s/%s", h.LocalBase, tok, url.PathEscape(m.Name))
-	} else {
-		if sc, ok := m.ReadSeekCloser.(interface{ SetContext(context.Context) }); ok {
-			sc.SetContext(r.Context())
-		}
-		cmd.Stdin = io.NewSectionReader(readerAt{m}, 0, m.Size)
+	} else if sc, ok := m.ReadSeekCloser.(interface{ SetContext(context.Context) }); ok {
+		sc.SetContext(r.Context())
 	}
-	cmd.Args = append(cmd.Args, RemuxArgs(o)...)
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-	stdout, err := cmd.StdoutPipe()
+	start := func(o RemuxOptions) (*exec.Cmd, io.ReadCloser, *strings.Builder, error) {
+		cmd := exec.CommandContext(r.Context(), h.FFmpeg.Path, RemuxArgs(o)...)
+		if pipe {
+			cmd.Stdin = io.NewSectionReader(readerAt{m}, 0, m.Size)
+		}
+		stderr := &strings.Builder{}
+		cmd.Stderr = stderr
+		stdout, err := cmd.StdoutPipe()
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		return cmd, stdout, stderr, cmd.Start()
+	}
+	o.GPU, o.MaxWidth = h.FFmpeg.gpuFor(o.Video), h.FFmpeg.maxWidth()
+	cmd, stdout, stderr, err := start(o)
 	if err != nil {
 		http.Error(w, err.Error(), 500)
 		return
 	}
-	if err := cmd.Start(); err != nil {
-		http.Error(w, err.Error(), 500)
-		return
+	buf := make([]byte, 64<<10)
+	n, rerr := stdout.Read(buf)
+	for n == 0 && o.GPU != nil && r.Context().Err() == nil {
+		// The GPU couldn't take it (a source NVDEC can't decode, every NVENC
+		// session busy): nothing has been sent yet, so step down and start over.
+		werr := cmd.Wait()
+		o.GPU = o.GPU.fallback()
+		h.Log.Warn("remux: GPU conversion failed, retrying", "torrent", tid, "file", idx, "on", gpuMode(o.GPU), "err", werr,
+			"ffmpeg", strings.TrimSpace(stderr.String()))
+		if cmd, stdout, stderr, err = start(o); err != nil {
+			http.Error(w, err.Error(), 500)
+			return
+		}
+		n, rerr = stdout.Read(buf)
 	}
 	w.Header().Set("Content-Type", "video/mp4")
 	w.Header().Set("Cache-Control", "no-store")
 	fl, _ := w.(http.Flusher)
-	buf := make([]byte, 64<<10)
 	for {
-		n, rerr := stdout.Read(buf)
 		if n > 0 {
 			if _, werr := w.Write(buf[:n]); werr != nil {
 				break
@@ -192,9 +209,10 @@ func (h *Handler) remux(w http.ResponseWriter, r *http.Request, tid, idx int) {
 		if rerr != nil {
 			break
 		}
+		n, rerr = stdout.Read(buf)
 	}
 	if err := cmd.Wait(); err != nil && r.Context().Err() == nil {
-		h.Log.Warn("remux", "torrent", tid, "file", idx, "video", o.Video, "start", o.Start, "err", err,
+		h.Log.Warn("remux", "torrent", tid, "file", idx, "video", o.Video, "gpu", o.GPU != nil, "start", o.Start, "err", err,
 			"ffmpeg", strings.TrimSpace(stderr.String()))
 	}
 }

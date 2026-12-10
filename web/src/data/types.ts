@@ -144,7 +144,8 @@ export interface SystemInfo {
   cacheDir: string
   playsCacheMax: number
   playsCacheUsed: number
-  ffmpeg: { available: boolean; version?: string }
+  /** encoder: h264_nvenc (NVIDIA GPU) or libx264 (CPU); noGpu: why the GPU isn't used; maxResolution: cap for converted video */
+  ffmpeg: { available: boolean; version?: string; encoder?: string; gpu?: string; noGpu?: string; maxResolution?: string }
   authDisabled: boolean
 }
 

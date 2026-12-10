@@ -14,7 +14,7 @@ import {
   TextField,
   toast,
 } from '@heroui/react'
-import { CheckCircle2, Crown, Globe, KeyRound, Lock, LogOut, Pencil, Plus, RefreshCw, Server, ShieldCheck, ShieldAlert, Users, XCircle } from 'lucide-react'
+import { CheckCircle2, Crown, Globe, KeyRound, Lock, LogOut, Pencil, Plus, RefreshCw, Server, ShieldCheck, ShieldAlert, Users, XCircle, Zap } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { ProfileAvatar, ProfileFormModal } from '@/components/Profile'
@@ -395,6 +395,23 @@ function ServerPanel() {
         <Row k="ffmpeg">
           {s.ffmpeg.available ? `Available (${s.ffmpeg.version ?? 'unknown version'}) — MKV and surround audio repackaged, HEVC converted when the browser can’t decode it` : 'Not found — unsupported formats open in an external player'}
         </Row>
+        {s.ffmpeg.available && (
+          <Row k="Video conversion">
+            {s.ffmpeg.encoder === 'h264_nvenc' ? (
+              <Chip size="sm" color="success" variant="soft">
+                <Zap className="size-3" /> GPU · {s.ffmpeg.gpu || 'NVIDIA'} (NVENC)
+              </Chip>
+            ) : (
+              'CPU (libx264)'
+            )}
+            {s.ffmpeg.maxResolution && (
+              <span className="block text-white/60">
+                Up to {s.ffmpeg.maxResolution} — larger video is scaled down when it has to be converted
+              </span>
+            )}
+            {s.ffmpeg.encoder !== 'h264_nvenc' && s.ffmpeg.noGpu && <span className="block text-white/60">No GPU encoding: {s.ffmpeg.noGpu}</span>}
+          </Row>
+        )}
         <Row k="Authentication">{s.authDisabled ? 'Disabled (trusted reverse proxy)' : 'Built-in admin account'}</Row>
       </dl>
     </Panel>
