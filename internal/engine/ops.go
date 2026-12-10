@@ -412,11 +412,9 @@ func (e *Engine) Promote(ctx context.Context, id int) error {
 		}
 	}
 	if h == nil || h.readers.Load() == 0 {
-		// The engine's context: a client going away mustn't stop the move halfway
-		// (it would be undone), shutting down does.
-		if err := e.relocate(e.ctx, id); err != nil {
-			e.log.Warn("move promoted torrent", "id", id, "err", err)
-		}
+		// In the background: moving to another disk can copy a whole film, and the
+		// Download button (often behind a proxy with a request timeout) mustn't wait.
+		e.relocateLater(id)
 	}
 	if row.Status == "removed" || row.Status == "queued" || row.Status == "paused" || row.Status == "completed" {
 		_ = e.Resume(ctx, id)

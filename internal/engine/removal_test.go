@@ -211,8 +211,15 @@ func TestPromotingAgainReusesKeptFilesAndForgetsTheRecord(t *testing.T) {
 	if err := e.Promote(ctx, row.ID); err != nil {
 		t.Fatal(err)
 	}
-	if r, _ := e.db.Torrents.Get(row.ID); !samePath(r.SaveDir, dl) {
-		t.Fatalf("save dir %q, want the downloads folder", r.SaveDir)
+	// The move runs in the background (Promote doesn't wait for a copy).
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		r, _ := e.db.Torrents.Get(row.ID)
+		if samePath(r.SaveDir, dl) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("save dir %q, want the downloads folder", r.SaveDir)
+		}
 	}
 	if exists(cache) || exists(filepath.Join(dl, "Film", "film.mkv.moved")) {
 		t.Fatal("cache copy left behind")

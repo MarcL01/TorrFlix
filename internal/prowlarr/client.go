@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -41,7 +42,7 @@ func New(baseURL, apiKey, userAgent string) (*Client, error) {
 		base: baseURL, origin: origin(u), apiKey: apiKey, ua: userAgent,
 		// Searches are bounded by their context (one indexer may take over a minute).
 		hc: &http.Client{Timeout: 2 * time.Minute, Transport: netbind.PlainTransport()},
-		nrc: &http.Client{Timeout: 35 * time.Second, Transport: netbind.PlainTransport(),
+		nrc: &http.Client{Timeout: resolveBudget, Transport: netbind.PlainTransport(),
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}, nil
 }
@@ -111,24 +112,71 @@ type SearchParams struct {
 	Offset     int
 }
 
+// resolveBudget bounds fetching a release's download link, redirects included.
+// Prowlarr may solve a Cloudflare challenge on the way (FlareSolverr allows 60 s),
+// and a proxy in front of TorrFlix (Cloudflare: 100 s) must not give up first.
+const resolveBudget = 75 * time.Second
+
 // HTTPError is a non-2xx answer.
 type HTTPError struct {
 	Status int
 	Body   string
+	// Download is set for a release's download link: Prowlarr fetches those from
+	// the indexer's site, so a failure there is usually the indexer's.
+	Download bool
+	// Indexer is the host of a link outside Prowlarr (after a redirect); empty
+	// when Prowlarr itself answered.
+	Indexer string
 }
 
 func (e *HTTPError) Error() string {
-	switch e.Status {
-	case 401, 403:
+	msg := readable(e.Body)
+	if msg != "" {
+		msg = ": " + msg
+	}
+	switch {
+	case e.Indexer != "":
+		return fmt.Sprintf("the indexer's download link (%s) failed with HTTP %d%s", e.Indexer, e.Status, msg)
+	case e.Status == 401 || e.Status == 403:
 		return "Prowlarr rejected the API key (HTTP " + strconv.Itoa(e.Status) + ")"
-	case 404:
+	case e.Download && e.Status >= 500:
+		return fmt.Sprintf("Prowlarr couldn't get this release from the indexer (HTTP %d)%s. The indexer's site may be down "+
+			"or blocking requests (Cloudflare); try again later or pick another source", e.Status, msg)
+	case e.Status == 404 && !e.Download:
 		return "Prowlarr API not found at this URL (HTTP 404); check the URL and any base path"
 	}
-	b := strings.TrimSpace(e.Body)
-	if len(b) > 200 {
-		b = b[:200]
+	return fmt.Sprintf("Prowlarr returned HTTP %d%s", e.Status, msg)
+}
+
+var (
+	reTitle = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
+	reTags  = regexp.MustCompile(`(?s)<[^>]*>`)
+)
+
+// readable picks the human part of an error body: a JSON problem's detail or
+// message, an HTML page's title, or else the start of the text.
+func readable(body string) string {
+	body = strings.TrimSpace(body)
+	var j map[string]any
+	if json.Unmarshal([]byte(body), &j) == nil {
+		for _, k := range []string{"detail", "message", "error", "title", "description"} {
+			if s, ok := j[k].(string); ok && strings.TrimSpace(s) != "" {
+				return clip(s)
+			}
+		}
 	}
-	return fmt.Sprintf("Prowlarr returned HTTP %d %s", e.Status, b)
+	if m := reTitle.FindStringSubmatch(body); m != nil {
+		return clip(m[1])
+	}
+	return clip(reTags.ReplaceAllString(body, " "))
+}
+
+func clip(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > 200 {
+		s = string(r[:200]) + "…"
+	}
+	return s
 }
 
 func (c *Client) do(ctx context.Context, path string, q url.Values, out any) error {
@@ -150,7 +198,7 @@ func (c *Client) do(ctx context.Context, path string, q url.Values, out any) err
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
 	if resp.StatusCode/100 != 2 {
-		return &HTTPError{resp.StatusCode, string(body)}
+		return &HTTPError{Status: resp.StatusCode, Body: string(body)}
 	}
 	if err := json.Unmarshal(body, out); err != nil {
 		return kindError(ErrNotProwlarr, "the server at this URL did not return Prowlarr JSON (is it a Prowlarr instance?)")
@@ -296,6 +344,9 @@ func (c *Client) ResolveRelease(ctx context.Context, r Result) (Resolved, error)
 // The API key goes only to the Prowlarr server itself, never to an indexer
 // it redirects to.
 func (c *Client) ResolveDownloadURL(ctx context.Context, dl string) (Resolved, error) {
+	// One budget for every hop, below the 100 s a proxy like Cloudflare waits.
+	ctx, cancel := context.WithTimeout(ctx, resolveBudget)
+	defer cancel()
 	for hops := 0; hops < 5; hops++ {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, dl, nil)
 		if err != nil {
@@ -307,6 +358,11 @@ func (c *Client) ResolveDownloadURL(ctx context.Context, dl string) (Resolved, e
 		req.Header.Set("User-Agent", c.ua)
 		resp, err := c.nrc.Do(req)
 		if err != nil {
+			var ue *url.Error
+			if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &ue) && ue.Timeout()) {
+				return Resolved{}, kindError(ErrBadDownload, "the indexer took too long to hand over this release "+
+					"(Prowlarr fetches it from the indexer's site); try again or pick another source")
+			}
 			return Resolved{}, friendly(err)
 		}
 		if resp.StatusCode/100 == 3 {
@@ -329,7 +385,11 @@ func (c *Client) ResolveDownloadURL(ctx context.Context, dl string) (Resolved, e
 		defer resp.Body.Close()
 		if resp.StatusCode/100 != 2 {
 			b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-			return Resolved{}, &HTTPError{resp.StatusCode, string(b)}
+			he := &HTTPError{Status: resp.StatusCode, Body: string(b), Download: true}
+			if origin(req.URL) != c.origin {
+				he.Indexer = req.URL.Hostname()
+			}
+			return Resolved{}, he
 		}
 		mi, err := metainfo.Load(io.LimitReader(resp.Body, 16<<20))
 		if err != nil {
