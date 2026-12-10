@@ -113,9 +113,10 @@ type SearchParams struct {
 }
 
 // resolveBudget bounds fetching a release's download link, redirects included.
-// Prowlarr may solve a Cloudflare challenge on the way (FlareSolverr allows 60 s),
-// and a proxy in front of TorrFlix (Cloudflare: 100 s) must not give up first.
-const resolveBudget = 75 * time.Second
+// Prowlarr may solve a Cloudflare challenge on the way (FlareSolverr allows 60 s per
+// attempt, and Prowlarr may retry). The web app starts releases as background jobs
+// (api.startBudget, 3 min), so no proxy in front of TorrFlix waits on this.
+const resolveBudget = 150 * time.Second
 
 // HTTPError is a non-2xx answer.
 type HTTPError struct {
