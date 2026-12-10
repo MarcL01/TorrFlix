@@ -5,9 +5,9 @@ import { extname, join } from 'node:path'
 import { constants, gzipSync } from 'node:zlib'
 import { defineConfig, type Plugin } from 'vite'
 
-// The Go server (default :8080) serves the API, streams and the embedded build.
+// The Go server (default :8470) serves the API, streams and the embedded build.
 // In dev, Vite proxies every backend route to it.
-const backend = process.env.TORRFLIX_DEV_BACKEND ?? 'http://127.0.0.1:8080'
+const backend = process.env.TORRFLIX_DEV_BACKEND ?? 'http://127.0.0.1:8470'
 
 /**
  * Replaces each text asset in the build with its gzip (`index-abc.js` becomes

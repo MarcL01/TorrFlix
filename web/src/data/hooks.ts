@@ -5,8 +5,10 @@ import { api, ApiError } from './client'
 import type {
   AddTorrentInput,
   HomeCatalog,
+  KeptDownload,
   Indexer,
   MetaDetail,
+  MetaItem,
   MetaType,
   MetadataSettings,
   Playback,
@@ -24,6 +26,7 @@ import type {
   NetInterface,
   DirCheck,
   SystemInfo,
+  StartJob,
   Torrent,
   TorrentStatus,
   User,
@@ -34,13 +37,16 @@ export const qk = {
   me: ['me'] as const,
   system: ['system'] as const,
   home: ['home'] as const,
+  watchNow: ['watch-now'] as const,
   search: (q: string, type: string) => ['search', q, type] as const,
+  suggest: (q: string, type: string) => ['suggest', q, type] as const,
   meta: (type: MetaType, id: string) => ['meta', type, id] as const,
   library: (type: MetaType, id: string) => ['library', type, id] as const,
   releases: (type: MetaType, id: string, season?: number, episode?: number) =>
     ['releases', type, id, season ?? null, episode ?? null] as const,
   torrents: ['torrents'] as const,
   torrent: (id: number) => ['torrent', id] as const,
+  kept: ['kept'] as const,
   prowlarr: ['settings', 'prowlarr'] as const,
   metadata: ['settings', 'metadata'] as const,
   indexers: ['indexers'] as const,
@@ -221,6 +227,19 @@ export const useSearch = (q: string, type: 'all' | MetaType) =>
     retry: false,
   })
 
+/** Titles matching what is being typed, from Cinemeta (never asks Prowlarr). */
+export const useSuggest = (q: string, type: 'all' | MetaType) =>
+  useQuery({
+    queryKey: qk.suggest(q, type),
+    // Tagged with its query: the previous answer shows while the next loads only if it still fits.
+    queryFn: () => api<{ items: MetaItem[] }>('GET', `/api/meta/suggest?${new URLSearchParams({ q, type })}`).then((r) => ({ q, items: r.items })),
+    enabled: q.length > 1,
+    placeholderData: keepPreviousData,
+    staleTime: 10 * 60_000,
+    refetchOnWindowFocus: false,
+    retry: false,
+  })
+
 export const useMeta = (type: MetaType, id: string) =>
   useQuery({
     queryKey: qk.meta(type, id),
@@ -275,8 +294,9 @@ export const useTorrents = () =>
     refetchInterval: (q) => (q.state.data?.some((t) => isActive(t.status)) ? 4000 : 30_000),
   })
 
-export const useTorrent = (id: number) =>
-  useQuery({ queryKey: qk.torrent(id), queryFn: () => api<Torrent>('GET', `/api/torrents/${id}`) })
+/** `pollMs`: also refetch that often (live events carry peers and speed, but not each file's progress). */
+export const useTorrent = (id: number, pollMs: number | false = false) =>
+  useQuery({ queryKey: qk.torrent(id), queryFn: () => api<Torrent>('GET', `/api/torrents/${id}`), refetchInterval: pollMs })
 
 /** A torrent just added from a magnet: polls until peers have sent its file list. */
 export const useTorrentFiles = (id: number | undefined) =>
@@ -296,22 +316,24 @@ export function patchReleaseState(
   match: { guid?: string; infoHash?: string; torrentId?: number },
   patch: Partial<Pick<Release, 'state' | 'torrentId' | 'progress'>>,
 ) {
-  const fix = (r: Release): Release =>
-    (match.guid && r.guid === match.guid) ||
-    (match.infoHash && r.infoHash === match.infoHash) ||
-    (match.torrentId != null && r.torrentId === match.torrentId)
-      ? { ...r, ...patch }
-      : r
+  const keys = Object.keys(patch) as (keyof typeof patch)[]
+  const hit = (r: Release) =>
+    ((match.guid && r.guid === match.guid) ||
+      (match.infoHash && r.infoHash === match.infoHash) ||
+      (match.torrentId != null && r.torrentId === match.torrentId)) &&
+    keys.some((k) => r[k] !== patch[k])
+  // Runs for every torrent on every progress tick: lists (and caches) nothing changes in stay as they are.
+  const fixAll = (rs: Release[]) => (rs.some(hit) ? rs.map((r) => (hit(r) ? { ...r, ...patch } : r)) : rs)
   for (const prefix of ['search', 'releases']) {
-    qc.setQueriesData<SearchResult>({ queryKey: [prefix] }, (d) =>
-      d
-        ? {
-            ...d,
-            titles: d.titles.map((t) => ({ ...t, releases: t.releases.map(fix) })),
-            unmatched: d.unmatched.map(fix),
-          }
-        : d,
-    )
+    for (const [key, d] of qc.getQueriesData<SearchResult>({ queryKey: [prefix] })) {
+      if (!d) continue
+      const titles = d.titles.map((t) => {
+        const releases = fixAll(t.releases)
+        return releases === t.releases ? t : { ...t, releases }
+      })
+      const unmatched = fixAll(d.unmatched)
+      if (unmatched !== d.unmatched || titles.some((t, i) => t !== d.titles[i])) qc.setQueryData<SearchResult>(key, { ...d, titles, unmatched })
+    }
   }
 }
 
@@ -334,10 +356,24 @@ export function stateFromTorrent(t: Pick<Torrent, 'status' | 'mode'>): ReleaseSt
   }
 }
 
+/**
+ * Starts a release as a background job and checks back until it's done. Getting a
+ * release from Prowlarr can take a minute, longer than a proxy such as Cloudflare
+ * keeps one request open; each check-back waits at most 20 s on the server.
+ */
+async function startFromRelease(b: AddTorrentInput): Promise<Torrent> {
+  let job = await api<StartJob>('POST', '/api/torrent-starts', b)
+  // The server gives up on a start after 3 minutes; 20 checks of 20 s cover that.
+  for (let i = 0; !job.done && i < 20; i++) job = await api<StartJob>('GET', `/api/torrent-starts/${job.id}`)
+  if (job.error) throw new ApiError({ status: job.error.status, type: job.error.type, detail: job.error.detail })
+  if (!job.torrent) throw new ApiError({ status: 504, detail: 'Starting this took too long. Try again.' })
+  return job.torrent
+}
+
 export function useAddTorrent() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (b: AddTorrentInput) => api<Torrent>('POST', '/api/torrents', b),
+    mutationFn: (b: AddTorrentInput) => (b.guid ? startFromRelease(b) : api<Torrent>('POST', '/api/torrents', b)),
     // Optimistic: the button flips to "Starting…" the instant it's pressed.
     onMutate: (b) => {
       if (b.mode === 'download' && b.guid) patchReleaseState(qc, { guid: b.guid }, { state: 'queued', progress: 0 })
@@ -378,7 +414,43 @@ export function useDeleteTorrent() {
       qc.setQueryData<Torrent[]>(qk.torrents, (l) => l?.filter((x) => x.id !== id))
       patchReleaseState(qc, { torrentId: id }, { state: 'none', torrentId: undefined, progress: undefined })
       qc.invalidateQueries({ queryKey: qk.home })
+      qc.invalidateQueries({ queryKey: qk.kept })
+      qc.invalidateQueries({ queryKey: qk.system })
     },
+  })
+}
+
+/** Downloads that can be streamed now, one card per title, most recently added or watched first. */
+export function useWatchNow() {
+  const qc = useQueryClient()
+  const { data: torrents } = useTorrents()
+  // Refetch when a download is added, removed, or gets its file list / finishes.
+  const sig = (torrents ?? []).map((t) => `${t.id}:${t.status}:${t.files.length}`).join(',')
+  useEffect(() => {
+    qc.invalidateQueries({ queryKey: qk.watchNow })
+  }, [sig, qc])
+  return useQuery({ queryKey: qk.watchNow, queryFn: () => api<MetaItem[]>('GET', '/api/catalog/watch-now') })
+}
+
+/** A signed link that saves a file (or, without one, every finished file as a zip) with no login cookie. */
+export const useDownloadLink = (id: number, file: number | undefined, enabled: boolean) =>
+  useQuery({
+    queryKey: ['download-link', id, file ?? -1],
+    queryFn: () => api<{ url: string }>('POST', `/api/torrents/${id}/download-link?file=${file ?? -1}`).then((r) => r.url),
+    enabled,
+    staleTime: 60 * 60_000, // signed for 12 hours
+  })
+
+/** Removed downloads whose files were kept on disk. */
+export const useKept = () => useQuery({ queryKey: qk.kept, queryFn: () => api<KeptDownload[]>('GET', '/api/kept') })
+
+/** Deletes kept files from disk, or (deleteFiles false) only stops listing them. */
+export function useDeleteKept() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, deleteFiles }: { id: number; deleteFiles: boolean }) =>
+      api<void>('DELETE', `/api/kept/${id}?deleteFiles=${deleteFiles}`),
+    onSuccess: (_v, { id }) => qc.setQueryData<KeptDownload[]>(qk.kept, (l) => l?.filter((x) => x.id !== id)),
   })
 }
 
@@ -464,6 +536,8 @@ export function useIndexerSelection() {
       qc.setQueryData(qk.indexers, l)
       qc.invalidateQueries({ queryKey: ['search'] })
     },
+    // The ticks were flipped before the server answered: back to what it has.
+    onError: () => qc.invalidateQueries({ queryKey: qk.indexers }),
   })
 }
 

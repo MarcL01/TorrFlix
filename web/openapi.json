@@ -143,6 +143,18 @@
         ],
         "type": "object"
       },
+      "DownloadLink": {
+        "additionalProperties": false,
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
+      },
       "Episode": {
         "additionalProperties": false,
         "properties": {
@@ -473,6 +485,55 @@
         ],
         "type": "object"
       },
+      "KeptDownload": {
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "description": "How many of its files are still there",
+            "format": "int64",
+            "type": "integer"
+          },
+          "folder": {
+            "description": "Folder the files are in",
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "imdbId": {
+            "type": "string"
+          },
+          "infoHash": {
+            "type": "string"
+          },
+          "keptAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "poster": {
+            "type": "string"
+          },
+          "size": {
+            "description": "Bytes they take now",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "infoHash",
+          "folder",
+          "files",
+          "size",
+          "keptAt"
+        ],
+        "type": "object"
+      },
       "LibraryEntry": {
         "additionalProperties": false,
         "properties": {
@@ -597,6 +658,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "trailer": {
+            "description": "YouTube id of the title's main trailer",
+            "type": "string"
+          },
           "trailers": {
             "items": {
               "$ref": "#/components/schemas/Trailer"
@@ -678,6 +743,10 @@
           "torrentId": {
             "format": "int64",
             "type": "integer"
+          },
+          "trailer": {
+            "description": "YouTube id of the title's main trailer",
+            "type": "string"
           },
           "type": {
             "enum": [
@@ -880,7 +949,31 @@
               "violet",
               "rose",
               "teal",
-              "slate"
+              "slate",
+              "fox",
+              "cat",
+              "panda",
+              "owl",
+              "frog",
+              "penguin",
+              "bunny",
+              "bear",
+              "koala",
+              "raccoon",
+              "lion",
+              "axolotl",
+              "octopus",
+              "dino",
+              "unicorn",
+              "robot",
+              "alien",
+              "ghost",
+              "astronaut",
+              "monster",
+              "popcorn",
+              "cactus",
+              "mushroom",
+              "ninja"
             ],
             "type": "string"
           },
@@ -919,7 +1012,31 @@
               "violet",
               "rose",
               "teal",
-              "slate"
+              "slate",
+              "fox",
+              "cat",
+              "panda",
+              "owl",
+              "frog",
+              "penguin",
+              "bunny",
+              "bear",
+              "koala",
+              "raccoon",
+              "lion",
+              "axolotl",
+              "octopus",
+              "dino",
+              "unicorn",
+              "robot",
+              "alien",
+              "ghost",
+              "astronaut",
+              "monster",
+              "popcorn",
+              "cactus",
+              "mushroom",
+              "ninja"
             ],
             "type": "string"
           },
@@ -963,7 +1080,31 @@
               "violet",
               "rose",
               "teal",
-              "slate"
+              "slate",
+              "fox",
+              "cat",
+              "panda",
+              "owl",
+              "frog",
+              "penguin",
+              "bunny",
+              "bear",
+              "koala",
+              "raccoon",
+              "lion",
+              "axolotl",
+              "octopus",
+              "dino",
+              "unicorn",
+              "robot",
+              "alien",
+              "ghost",
+              "astronaut",
+              "monster",
+              "popcorn",
+              "cactus",
+              "mushroom",
+              "ninja"
             ],
             "type": "string"
           },
@@ -1434,6 +1575,48 @@
         ],
         "type": "object"
       },
+      "StartError": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "status": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "detail"
+        ],
+        "type": "object"
+      },
+      "StartJob": {
+        "additionalProperties": false,
+        "properties": {
+          "done": {
+            "type": "boolean"
+          },
+          "error": {
+            "$ref": "#/components/schemas/StartError"
+          },
+          "id": {
+            "type": "string"
+          },
+          "torrent": {
+            "$ref": "#/components/schemas/Torrent"
+          }
+        },
+        "required": [
+          "id",
+          "done"
+        ],
+        "type": "object"
+      },
       "Subtitle": {
         "additionalProperties": false,
         "properties": {
@@ -1450,6 +1633,21 @@
         "required": [
           "label",
           "url"
+        ],
+        "type": "object"
+      },
+      "Suggestions": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MetaItem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
         ],
         "type": "object"
       },
@@ -2241,6 +2439,40 @@
         ]
       }
     },
+    "/api/catalog/watch-now": {
+      "get": {
+        "operationId": "get-watch-now",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MetaItem"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Downloads that can be streamed now, one per title",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
     "/api/events": {
       "get": {
         "operationId": "stream-events",
@@ -2616,6 +2848,146 @@
         "summary": "Sync indexers from Prowlarr",
         "tags": [
           "indexers"
+        ]
+      }
+    },
+    "/api/kept": {
+      "get": {
+        "operationId": "list-kept",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/KeptDownload"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Removed downloads whose files were kept on disk",
+        "tags": [
+          "torrents"
+        ]
+      }
+    },
+    "/api/kept/{id}": {
+      "delete": {
+        "operationId": "delete-kept",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "false: only stop listing them, the files stay",
+            "explode": false,
+            "in": "query",
+            "name": "deleteFiles",
+            "schema": {
+              "default": true,
+              "description": "false: only stop listing them, the files stay",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete kept files from disk, or stop listing them",
+        "tags": [
+          "torrents"
+        ]
+      }
+    },
+    "/api/meta/suggest": {
+      "get": {
+        "operationId": "suggest-titles",
+        "parameters": [
+          {
+            "description": "What has been typed so far.",
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "description": "What has been typed so far.",
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "type",
+            "schema": {
+              "default": "all",
+              "enum": [
+                "all",
+                "movie",
+                "series"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Suggestions"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Titles matching what is being typed (Cinemeta; no Prowlarr search)",
+        "tags": [
+          "meta"
         ]
       }
     },
@@ -3568,6 +3940,89 @@
         ]
       }
     },
+    "/api/torrent-starts": {
+      "post": {
+        "operationId": "start-torrent",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddTorrentInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartJob"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Add a torrent in the background (answers within 2 s; poll the job when not done)",
+        "tags": [
+          "torrents"
+        ]
+      }
+    },
+    "/api/torrent-starts/{id}": {
+      "get": {
+        "operationId": "get-torrent-start",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartJob"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Wait up to 20 s for a background start",
+        "tags": [
+          "torrents"
+        ]
+      }
+    },
     "/api/torrents": {
       "get": {
         "operationId": "list-torrents",
@@ -3738,6 +4193,62 @@
           }
         },
         "summary": "Torrent with files",
+        "tags": [
+          "torrents"
+        ]
+      }
+    },
+    "/api/torrents/{id}/download-link": {
+      "post": {
+        "operationId": "download-link",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "File index; -1 for every finished file as a zip",
+            "explode": false,
+            "in": "query",
+            "name": "file",
+            "schema": {
+              "default": -1,
+              "description": "File index; -1 for every finished file as a zip",
+              "format": "int64",
+              "minimum": -1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadLink"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Signed link that saves a file (or all as a zip) without a session cookie",
         "tags": [
           "torrents"
         ]

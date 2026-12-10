@@ -23,7 +23,8 @@ import type {
 
 import type {
   ErrorModel,
-  HomeCatalog
+  HomeCatalog,
+  MetaItem
 } from '../model';
 
 import { apiFetch } from '../../fetcher';
@@ -163,6 +164,125 @@ export function useGetHomeCatalog<TData = Awaited<ReturnType<typeof getHomeCatal
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetHomeCatalogQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type getWatchNowResponse200 = {
+  data: MetaItem[]
+  status: 200
+}
+
+export type getWatchNowResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getWatchNowResponseSuccess = (getWatchNowResponse200) & {
+  headers: Headers;
+};
+export type getWatchNowResponseError = (getWatchNowResponseDefault) & {
+  headers: Headers;
+};
+
+export type getWatchNowResponse = (getWatchNowResponseSuccess | getWatchNowResponseError)
+
+export const getGetWatchNowUrl = () => {
+
+
+
+
+  return `/api/catalog/watch-now`
+}
+
+/**
+ * @summary Downloads that can be streamed now, one per title
+ */
+export const getWatchNow = async ( options?: Parameters<typeof apiFetch>[1]): Promise<getWatchNowResponse> => {
+
+  return apiFetch<getWatchNowResponse>(getGetWatchNowUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetWatchNowQueryKey = () => {
+    return [
+    `/api/catalog/watch-now`
+    ] as const;
+    }
+
+
+export const getGetWatchNowQueryOptions = <TData = Awaited<ReturnType<typeof getWatchNow>>, TError = ErrorModel>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWatchNow>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetWatchNowQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getWatchNow>>> = ({ signal }) => getWatchNow({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getWatchNow>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetWatchNowQueryResult = NonNullable<Awaited<ReturnType<typeof getWatchNow>>>
+export type GetWatchNowQueryError = ErrorModel
+
+
+/** @summary Downloads that can be streamed now, one per title */
+export function useGetWatchNow<TData = Awaited<ReturnType<typeof getWatchNow>>, TError = ErrorModel>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWatchNow>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getWatchNow>>,
+          TError,
+          Awaited<ReturnType<typeof getWatchNow>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Downloads that can be streamed now, one per title */
+export function useGetWatchNow<TData = Awaited<ReturnType<typeof getWatchNow>>, TError = ErrorModel>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWatchNow>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getWatchNow>>,
+          TError,
+          Awaited<ReturnType<typeof getWatchNow>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Downloads that can be streamed now, one per title */
+export function useGetWatchNow<TData = Awaited<ReturnType<typeof getWatchNow>>, TError = ErrorModel>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWatchNow>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Downloads that can be streamed now, one per title */
+export function useGetWatchNow<TData = Awaited<ReturnType<typeof getWatchNow>>, TError = ErrorModel>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWatchNow>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetWatchNowQueryOptions(options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

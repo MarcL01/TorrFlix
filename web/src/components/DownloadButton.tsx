@@ -1,4 +1,4 @@
-import { Button, Spinner, Tooltip } from '@heroui/react'
+import { Button, Spinner, Tooltip, toast } from '@heroui/react'
 import { AlertTriangle, Check, Download, HardDriveDownload, Pause, RotateCcw, ShieldAlert } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { usePromoteTorrent } from '@/data/hooks'
@@ -100,7 +100,7 @@ export function DownloadButton({ state, progress = 0, torrentId, onDownload, isP
             variant="secondary"
             className={base}
             isDisabled={promote.isPending || torrentId == null}
-            onPress={() => torrentId != null && promote.mutate(torrentId)}
+            onPress={() => torrentId != null && promote.mutate(torrentId, { onError: (e) => toast('Couldn’t keep it', { description: e.message, variant: 'danger' }) })}
           >
             {promote.isPending ? <Spinner size="sm" color="current" /> : <HardDriveDownload className="size-4" />}
             Keep · {pct(progress)}

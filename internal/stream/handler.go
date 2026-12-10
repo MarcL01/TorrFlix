@@ -34,7 +34,7 @@ type Handler struct {
 	Signer *Signer
 	FFmpeg *FFmpeg
 	Log    *slog.Logger
-	// LocalBase is the loopback base URL (http://127.0.0.1:8080) used for ffprobe.
+	// LocalBase is the loopback base URL (http://127.0.0.1:8470) used for ffprobe.
 	LocalBase string
 	// ConvertedMax caps the disk cache of converted (HLS) segments; 0 means
 	// ConvertedMaxDefault.
@@ -75,6 +75,10 @@ func (h *Handler) streamSigned(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusForbidden)
 		return
 	}
+	if c.Scope == ScopeZip {
+		h.zip(w, r, c.TorrentID)
+		return
+	}
 	if r.PathValue("name") == "remux.mp4" {
 		h.remux(w, r, c.TorrentID, c.FileIndex)
 		return
@@ -109,9 +113,12 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 		http.Error(w, "not found", http.StatusNotFound)
 	case errors.Is(err, engine.ErrSuspended):
 		http.Error(w, "torrent interface is down", http.StatusServiceUnavailable)
+	case errors.Is(err, engine.ErrMoving):
+		http.Error(w, engine.ErrMoving.Error(), http.StatusConflict)
 	default:
+		// The details (paths, peers) stay in the log.
 		h.Log.Warn("stream", "err", err)
-		http.Error(w, err.Error(), http.StatusBadGateway)
+		http.Error(w, "the file could not be streamed", http.StatusBadGateway)
 	}
 }
 
@@ -131,6 +138,12 @@ func (h *Handler) remux(w http.ResponseWriter, r *http.Request, tid, idx int) {
 	}
 	if t, err := strconv.ParseFloat(q.Get("t"), 64); err == nil && t > 0 && t < 1e6 {
 		o.Start = t
+	}
+	if r.Method == http.MethodHead { // no ffmpeg run for headers
+		w.Header().Set("Content-Type", "video/mp4")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusOK)
+		return
 	}
 	m, err := h.Eng.OpenFile(r.Context(), tid, idx)
 	if err != nil {
@@ -199,7 +212,7 @@ func (r readerAt) ReadAt(p []byte, off int64) (int, error) {
 // m3u serves an EXTM3U playlist for one signed file.
 func (h *Handler) m3u(w http.ResponseWriter, r *http.Request) {
 	token := strings.TrimSuffix(r.PathValue("file"), ".m3u")
-	c, err := h.Signer.Verify(token)
+	c, err := h.Signer.VerifyScope(token, ScopePlay)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusForbidden)
 		return
@@ -273,7 +286,7 @@ func TitleOf(row *store.Torrent) string {
 
 // subtitle serves WebVTT converted from a subtitle file of the token's torrent.
 func (h *Handler) subtitle(w http.ResponseWriter, r *http.Request) {
-	c, err := h.Signer.Verify(r.PathValue("token"))
+	c, err := h.Signer.VerifyScope(r.PathValue("token"), ScopePlay)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusForbidden)
 		return

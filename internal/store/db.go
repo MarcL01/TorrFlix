@@ -28,6 +28,7 @@ type DB struct {
 	Indexers *Store[Indexer]
 	Torrents *Store[Torrent]
 	Progress *Store[WatchProgress]
+	Kept     *Store[KeptFiles]
 	Settings *KV[json.RawMessage]
 	Meta     *KV[MetaEntry]
 }
@@ -42,6 +43,7 @@ const (
 	bProgress = "progress"
 	bSettings = "settings"
 	bCache    = "metacache"
+	bKept     = "kept"
 )
 
 var keySchemaVersion = []byte("schema_version")
@@ -57,6 +59,11 @@ var migrations = []func(tx *bolt.Tx) error{
 			}
 		}
 		return nil
+	},
+	// 2: files of removed downloads that were kept on disk.
+	func(tx *bolt.Tx) error {
+		_, err := tx.CreateBucketIfNotExists([]byte(bKept))
+		return err
 	},
 }
 
@@ -106,6 +113,7 @@ func wrap(bdb *bolt.DB, path string) *DB {
 			Unique[WatchProgress]{"profile/torrent/file", func(w *WatchProgress) string {
 				return fmt.Sprintf("%d/%d/%d", w.ProfileID, w.TorrentID, w.FileIndex)
 			}}),
+		Kept:     newStore(bdb, bKept, func(k *KeptFiles) *int { return &k.ID }),
 		Settings: newKV[json.RawMessage](bdb, bSettings),
 		Meta:     newKV[MetaEntry](bdb, bCache),
 	}

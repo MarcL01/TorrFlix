@@ -45,7 +45,10 @@ export function QualityChips({ q, compact }: { q: Quality; compact?: boolean }) 
   )
 }
 
-function Health({ seeders, leechers }: { seeders: number; leechers: number }) {
+/** Fewer seeders than this and streaming will likely stall. */
+const FEW_SEEDERS = 5
+
+function Health({ seeders, leechers, mayBuffer }: { seeders: number; leechers: number; mayBuffer?: boolean }) {
   const tone = seeders >= 50 ? 'text-success' : seeders >= 8 ? 'text-warning' : 'text-danger'
   return (
     <div className="flex items-center gap-3 text-xs tabular-nums">
@@ -57,6 +60,7 @@ function Health({ seeders, leechers }: { seeders: number; leechers: number }) {
         <ArrowDown className="size-3" />
         {leechers.toLocaleString()}
       </span>
+      {mayBuffer && <span className="text-danger">{seeders ? 'May buffer' : 'No seeders'}</span>}
     </div>
   )
 }
@@ -101,6 +105,11 @@ export function ReleaseRow({ r, ctx }: { r: Release; ctx: Ctx }) {
       },
     )
   const playing = add.isPending && add.variables?.mode === 'play'
+  // Seeders only matter for what this server doesn't have yet: a downloaded, downloading or
+  // cached copy plays from disk. None at all can't stream; a few likely stalls.
+  const fresh = r.state === 'none' || r.state === 'error'
+  const dead = fresh && r.seeders === 0
+  const weak = fresh && r.seeders > 0 && r.seeders < FEW_SEEDERS
 
   return (
     <li className="group grid grid-cols-[minmax(0,1fr)] gap-3 rounded-xl border border-transparent px-4 py-3.5 transition-colors hover:border-border hover:bg-surface/70 @2xl:grid-cols-[minmax(0,1fr)_auto] @2xl:items-center">
@@ -115,17 +124,25 @@ export function ReleaseRow({ r, ctx }: { r: Release; ctx: Ctx }) {
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <QualityChips q={r.quality} />
           <span className="text-xs font-medium tabular-nums text-foreground/80">{bytes(r.size)}</span>
-          <Health seeders={r.seeders} leechers={r.leechers} />
+          <Health seeders={r.seeders} leechers={r.leechers} mayBuffer={dead || weak} />
           <span className="text-xs text-muted">
             {r.indexer} · {ago(r.publishDate)}
           </span>
         </div>
       </div>
       <div className="flex items-center gap-2 @2xl:justify-end">
-        <Button size="sm" className="min-w-24 bg-white font-bold text-black hover:bg-white/85" onPress={play} isDisabled={add.isPending}>
-          {playing ? <Spinner size="sm" color="current" /> : <Play className="size-4 fill-current" />}
-          Play
-        </Button>
+        {!dead && (
+          <Button
+            size="sm"
+            className={cn('min-w-24 font-bold', weak ? 'bg-white/10 text-foreground/75 hover:bg-white/15' : 'bg-white text-black hover:bg-white/85')}
+            onPress={play}
+            isDisabled={add.isPending}
+            aria-label={weak ? `Play (only ${r.seeders} seeder${r.seeders > 1 ? 's' : ''}, may buffer)` : undefined}
+          >
+            {playing ? <Spinner size="sm" color="current" /> : <Play className="size-4 fill-current" />}
+            Play
+          </Button>
+        )}
         <DownloadButton
           state={r.state}
           progress={r.progress}

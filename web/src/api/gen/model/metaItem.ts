@@ -23,6 +23,8 @@ export interface MetaItem {
   /** Continue Watching: the episode being watched */
   season?: number;
   torrentId?: number;
+  /** YouTube id of the title's main trailer */
+  trailer?: string;
   type: MetaItemType;
   year?: number;
 }

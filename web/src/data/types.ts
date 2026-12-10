@@ -24,8 +24,39 @@ export type TorrentStatus =
   | 'error'
   | 'removed'
 
-export const AVATARS = ['crimson', 'amber', 'emerald', 'sky', 'violet', 'rose', 'teal', 'slate'] as const
-export type AvatarKey = (typeof AVATARS)[number]
+/** Gradient tiles showing the profile's initial. */
+export const AVATAR_COLORS = ['crimson', 'amber', 'emerald', 'sky', 'violet', 'rose', 'teal', 'slate'] as const
+/** Illustrated characters, drawn from `assets/avatars/<key>.svg`. */
+export const AVATAR_PICTURES = [
+  'fox',
+  'cat',
+  'panda',
+  'owl',
+  'frog',
+  'penguin',
+  'bunny',
+  'bear',
+  'koala',
+  'raccoon',
+  'lion',
+  'axolotl',
+  'octopus',
+  'dino',
+  'unicorn',
+  'robot',
+  'alien',
+  'ghost',
+  'astronaut',
+  'monster',
+  'popcorn',
+  'cactus',
+  'mushroom',
+  'ninja',
+] as const
+export const AVATARS = [...AVATAR_COLORS, ...AVATAR_PICTURES] as const
+export type AvatarColor = (typeof AVATAR_COLORS)[number]
+export type AvatarPicture = (typeof AVATAR_PICTURES)[number]
+export type AvatarKey = AvatarColor | AvatarPicture
 
 /** A "Who's watching?" profile. Only watch history is per profile; downloads are shared. */
 export interface Profile {
@@ -190,6 +221,8 @@ export interface MetaItem {
   /** Continue Watching: the episode being watched (or up next, when torrentId is absent). */
   season?: number
   episode?: number
+  /** YouTube id of the title's main trailer. */
+  trailer?: string
 }
 
 /** A video of a title already in the library, with this profile's progress in it. */
@@ -248,6 +281,19 @@ export interface TorrentFile {
   selected: boolean
   isVideo: boolean
   isSubtitle: boolean
+}
+
+/** A download removed from TorrFlix whose files were kept on disk. */
+export interface KeptDownload {
+  id: number
+  name: string
+  infoHash: string
+  folder: string
+  files: number
+  size: number
+  imdbId?: string
+  poster?: string
+  keptAt: string
 }
 
 export interface Torrent {
@@ -345,6 +391,14 @@ export interface AddTorrentInput {
   season?: number
   episode?: number
   title?: string
+}
+
+/** A torrent started from a release in the background (Prowlarr may take a minute). */
+export interface StartJob {
+  id: string
+  done: boolean
+  torrent?: Torrent
+  error?: { status: number; type?: string; detail: string }
 }
 
 export interface ApiProblem {

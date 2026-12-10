@@ -123,6 +123,43 @@ func (s *Server) deleteTorrent(ctx context.Context, in *deleteIn) (*Empty, error
 	return &Empty{}, mapErr(s.Eng.Delete(ctx, in.ID, in.DeleteFiles))
 }
 
+type downloadLinkIn struct {
+	ID   int `path:"id" minimum:"1"`
+	File int `query:"file" default:"-1" minimum:"-1" doc:"File index; -1 for every finished file as a zip"`
+}
+
+func (s *Server) downloadLink(ctx context.Context, in *downloadLinkIn) (*out[DownloadLink], error) {
+	user := auth.UserFrom(ctx)
+	if user == nil {
+		return nil, problem(http.StatusUnauthorized, "unauthorized", "Authentication required")
+	}
+	u, err := s.Stream.DownloadLink(ctx, user.ID, in.ID, in.File, info(ctx).Origin)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	return &out[DownloadLink]{DownloadLink{URL: u}}, nil
+}
+
+func (s *Server) listKept(ctx context.Context, _ *struct{}) (*out[[]KeptDownload], error) {
+	l, err := s.Eng.Kept()
+	if err != nil {
+		return nil, err
+	}
+	return &out[[]KeptDownload]{l}, nil
+}
+
+type deleteKeptIn struct {
+	ID          int  `path:"id" minimum:"1"`
+	DeleteFiles bool `query:"deleteFiles" default:"true" doc:"false: only stop listing them, the files stay"`
+}
+
+func (s *Server) deleteKept(ctx context.Context, in *deleteKeptIn) (*Empty, error) {
+	if err := requireOwner(ctx); err != nil {
+		return nil, err
+	}
+	return &Empty{}, mapErr(s.Eng.DeleteKept(in.ID, in.DeleteFiles))
+}
+
 func (s *Server) playFile(ctx context.Context, in *FilePath) (*out[Playback], error) {
 	user := auth.UserFrom(ctx)
 	if user == nil {

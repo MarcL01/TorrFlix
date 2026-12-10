@@ -3,6 +3,7 @@
 package auth
 
 import (
+	"container/list"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -13,6 +14,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -40,19 +42,26 @@ type Service struct {
 	c        *store.DB
 	disabled bool
 	ttl      time.Duration
-	mu       sync.Mutex
-	limiters map[string]*rate.Limiter
+	limiters *limiterSet // login attempts per client IP
 	synth    *store.User
 
-	pinLimiters map[string]*rate.Limiter
+	pinLimiters *limiterSet // PIN attempts per client IP and profile
+	mu          sync.Mutex  // guards pinFails
+	pinFails    map[int]*pinState
 	pmu         sync.Mutex // serialises profile create/update (limit and name checks)
 	secret      []byte
+	profileKey  []byte // HMAC key of the profile cookie, derived from secret
 	ownerReady  atomic.Bool
+	now         func() time.Time
 }
 
 func New(c *store.DB, disabled bool, ttl time.Duration) *Service {
-	return &Service{c: c, disabled: disabled, ttl: ttl, limiters: map[string]*rate.Limiter{},
-		synth: &store.User{ID: 1, Username: "admin", CreatedAt: time.Now()}}
+	return &Service{c: c, disabled: disabled, ttl: ttl,
+		limiters:    newLimiterSet(12*time.Second, 5, maxLimiterKeys), // 5/min
+		pinLimiters: newLimiterSet(12*time.Second, 5, maxLimiterKeys),
+		pinFails:    map[int]*pinState{},
+		now:         time.Now,
+		synth:       &store.User{ID: 1, Username: "admin", CreatedAt: time.Now()}}
 }
 
 func (s *Service) Disabled() bool     { return s.disabled }
@@ -76,7 +85,7 @@ func (s *Service) Setup(ctx context.Context, username, password, profileName str
 	if !ok {
 		return nil, ErrNeedsNoSetup
 	}
-	h, err := HashPassword(password)
+	h, err := hashLimited(ctx, password)
 	if err != nil {
 		return nil, err
 	}
@@ -115,17 +124,22 @@ func truncRunes(s string, n int) string {
 
 // Login verifies credentials, rate limits per IP and creates a session; returns the raw token.
 func (s *Service) Login(ctx context.Context, username, password, ip, ua string) (*store.User, string, error) {
-	if !s.allow(ip) {
+	if !s.limiters.allow(ip) {
 		return nil, "", ErrRateLimited
 	}
 	name := strings.TrimSpace(username)
 	u, err := s.c.Users.First(func(u *store.User) bool { return u.Username == name })
 	if err != nil {
 		// Equalise timing for unknown users.
-		_, _ = VerifyPassword(password, dummyHash)
+		if _, err := verifyLimited(ctx, password, dummyHash); err != nil && ctx.Err() != nil {
+			return nil, "", ctx.Err()
+		}
 		return nil, "", ErrBadCredentials
 	}
-	ok, _ := VerifyPassword(password, u.PasswordHash)
+	ok, err := verifyLimited(ctx, password, u.PasswordHash)
+	if err != nil && ctx.Err() != nil {
+		return nil, "", ctx.Err()
+	}
 	if !ok {
 		return nil, "", ErrBadCredentials
 	}
@@ -197,18 +211,78 @@ func (s *Service) syntheticUser(context.Context) *store.User {
 	return u
 }
 
-func (s *Service) allow(ip string) bool {
+// maxLimiterKeys bounds the memory of a limiterSet.
+const maxLimiterKeys = 10000
+
+// limiterSet keeps one rate limiter per key. When full it forgets the least recently
+// used key, so a flood of new keys can't reset the limiter of a key being hammered.
+type limiterSet struct {
+	mu    sync.Mutex
+	every time.Duration
+	burst int
+	max   int
+	ll    *list.List // of *limiterEntry, most recently used first
+	m     map[string]*list.Element
+}
+
+type limiterEntry struct {
+	key string
+	l   *rate.Limiter
+}
+
+func newLimiterSet(every time.Duration, burst, max int) *limiterSet {
+	return &limiterSet{every: every, burst: burst, max: max, ll: list.New(), m: map[string]*list.Element{}}
+}
+
+// allow reports whether one more event for key fits its limiter.
+func (s *limiterSet) allow(key string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	l, ok := s.limiters[ip]
-	if !ok {
-		l = rate.NewLimiter(rate.Every(12*time.Second), 5) // 5/min
-		s.limiters[ip] = l
-		if len(s.limiters) > 10000 {
-			s.limiters = map[string]*rate.Limiter{ip: l}
-		}
+	if e, ok := s.m[key]; ok {
+		s.ll.MoveToFront(e)
+		return e.Value.(*limiterEntry).l.Allow()
 	}
+	for s.ll.Len() >= s.max {
+		old := s.ll.Back()
+		s.ll.Remove(old)
+		delete(s.m, old.Value.(*limiterEntry).key)
+	}
+	l := rate.NewLimiter(rate.Every(s.every), s.burst)
+	s.m[key] = s.ll.PushFront(&limiterEntry{key: key, l: l})
 	return l.Allow()
+}
+
+// argonSlots caps concurrent argon2id runs (64 MiB each), so a burst of login or PIN
+// attempts from many addresses queues instead of exhausting memory.
+var argonSlots = make(chan struct{}, max(2, min(4, runtime.NumCPU()/2)))
+
+func acquireArgon(ctx context.Context) error {
+	select {
+	case argonSlots <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func releaseArgon() { <-argonSlots }
+
+// verifyLimited is VerifyPassword run in an argon2 slot.
+func verifyLimited(ctx context.Context, pw, encoded string) (bool, error) {
+	if err := acquireArgon(ctx); err != nil {
+		return false, err
+	}
+	defer releaseArgon()
+	return VerifyPassword(pw, encoded)
+}
+
+// hashLimited is HashPassword run in an argon2 slot.
+func hashLimited(ctx context.Context, pw string) (string, error) {
+	if err := acquireArgon(ctx); err != nil {
+		return "", err
+	}
+	defer releaseArgon()
+	return HashPassword(pw)
 }
 
 // ---- passwords ----------------------------------------------------------
@@ -314,22 +388,47 @@ func (s *Service) NewCookie(token string, secure bool) http.Cookie {
 	return c
 }
 
-// ClientIP returns the peer IP, honouring X-Forwarded-For only for trusted proxies.
+// ClientIP returns the client's IP. X-Forwarded-For is honoured only from trusted proxies,
+// and walked from the right: each trusted proxy vouches for the hop before it, so the
+// answer is the nearest address no trusted proxy is (anything further left is whatever
+// the client chose to send).
 func ClientIP(r *http.Request, trusted []*net.IPNet) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
 	}
 	ip := net.ParseIP(host)
-	if ip != nil && IsTrusted(ip, trusted) {
-		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			first := strings.TrimSpace(strings.Split(xff, ",")[0])
-			if net.ParseIP(first) != nil {
-				return first
-			}
+	if ip == nil || !IsTrusted(ip, trusted) {
+		return host
+	}
+	var hops []string
+	for _, v := range r.Header.Values("X-Forwarded-For") {
+		hops = append(hops, strings.Split(v, ",")...)
+	}
+	client := host
+	for i := len(hops) - 1; i >= 0; i-- {
+		hip := parseHop(hops[i])
+		if hip == nil {
+			break // not an address: keep the last one a trusted proxy vouched for
+		}
+		client = hip.String()
+		if !IsTrusted(hip, trusted) {
+			break
 		}
 	}
-	return host
+	return client
+}
+
+// parseHop parses one X-Forwarded-For entry: an IP, possibly bracketed or with a port.
+func parseHop(s string) net.IP {
+	s = strings.TrimSpace(s)
+	if ip := net.ParseIP(s); ip != nil {
+		return ip
+	}
+	if h, _, err := net.SplitHostPort(s); err == nil {
+		return net.ParseIP(h)
+	}
+	return net.ParseIP(strings.Trim(s, "[]"))
 }
 
 // IsTrusted reports whether ip belongs to any trusted network.

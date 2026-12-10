@@ -39,6 +39,7 @@ type (
 	MetaItem              = dto.MetaItem
 	CatalogRow            = dto.CatalogRow
 	HomeCatalog           = dto.HomeCatalog
+	Suggestions           = dto.Suggestions
 	Trailer               = dto.Trailer
 	Episode               = dto.Episode
 	Season                = dto.Season
@@ -47,6 +48,8 @@ type (
 	TorrentFile           = dto.TorrentFile
 	Torrent               = dto.Torrent
 	AddTorrentInput       = dto.AddTorrentInput
+	StartJob              = dto.StartJob
+	StartError            = dto.StartError
 	FileSelection         = dto.FileSelection
 	Subtitle              = dto.Subtitle
 	Playback              = dto.Playback
@@ -56,6 +59,8 @@ type (
 	TorrentAdded          = dto.TorrentAdded
 	TorrentUpdated        = dto.TorrentUpdated
 	TorrentRemovedEvent   = dto.TorrentRemovedEvent
+	KeptDownload          = dto.KeptDownload
+	DownloadLink          = dto.DownloadLink
 	InterfaceStatusEvent  = dto.InterfaceStatusEvent
 	IndexersSyncedEvent   = dto.IndexersSyncedEvent
 )

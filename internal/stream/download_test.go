@@ -9,11 +9,14 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/torrflix/torrflix/internal/dto"
 	"github.com/torrflix/torrflix/internal/engine"
+	"github.com/torrflix/torrflix/internal/store"
 )
 
 type nopCloser struct{ *strings.Reader }
@@ -155,5 +158,43 @@ func TestServeDownloadGzipsTextButNotRangesOrMedia(t *testing.T) {
 	}
 	if res = get("en.srt", srt, map[string]string{"Accept-Encoding": "gzip;q=0, identity"}); res.Header.Get("Content-Encoding") != "" {
 		t.Fatalf("gzip;q=0 ignored: %v", res.Header)
+	}
+}
+
+func TestZipHeadSendsHeadersOnly(t *testing.T) {
+	dir := t.TempDir()
+	d, err := store.OpenTemp(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	eng := engine.New(engine.Config{DataDir: filepath.Join(dir, "data"), DownloadsDir: filepath.Join(dir, "dl")}, d, nil, nil, nil)
+	// Finished per its record, but the file isn't there: a GET would fail opening it.
+	row := &store.Torrent{InfoHash: strings.Repeat("a", 40), Name: "Show", Mode: store.ModeDownload, Status: store.StatusCompleted,
+		SaveDir: filepath.Join(dir, "dl"), Files: []store.TorrentFile{{Path: "Show/e1.mkv", Size: 10, BytesCompleted: 10, Priority: 1}}}
+	if err := d.Torrents.Put(row); err != nil {
+		t.Fatal(err)
+	}
+	h := &Handler{Eng: eng, DB: d}
+	w := httptest.NewRecorder()
+	h.zip(w, httptest.NewRequest(http.MethodHead, "/s/tok/Show.zip", nil), row.ID)
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "application/zip" || w.Body.Len() != 0 {
+		t.Fatalf("HEAD: %d %q, %d body bytes", w.Code, w.Header().Get("Content-Type"), w.Body.Len())
+	}
+}
+
+func TestZipTokenOnlyOpensTheZip(t *testing.T) {
+	h := &Handler{Signer: NewSigner([]byte("secret"))}
+	tok := h.Signer.Sign(Claims{TorrentID: 1, FileIndex: ZipAll, Expires: time.Now().Add(time.Hour)})
+	for name, serve := range map[string]func(http.ResponseWriter, *http.Request){"m3u": h.m3u, "sub": h.subtitle, "hls": h.hlsServe} {
+		r := httptest.NewRequest(http.MethodGet, "/x", nil)
+		r.SetPathValue("token", tok)
+		r.SetPathValue("file", tok+".m3u")
+		r.SetPathValue("mode", VideoCopy)
+		w := httptest.NewRecorder()
+		serve(w, r)
+		if w.Code != http.StatusForbidden {
+			t.Errorf("%s with a zip token: %d, want 403", name, w.Code)
+		}
 	}
 }

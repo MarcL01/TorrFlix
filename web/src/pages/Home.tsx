@@ -4,26 +4,34 @@ import { useMemo } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Artwork, TitleLogo } from '@/components/Artwork'
 import { ContinueCard, PosterCard, PosterSkeleton } from '@/components/Cards'
-import { titleHref } from '@/lib/media'
+import { titleHref, watchNowHref } from '@/lib/media'
 import { ErrorState } from '@/components/States'
 import { Rail } from '@/components/Rail'
+import { useHeroTrailer } from '@/components/Trailer'
+import { ImdbLink } from '@/components/ImdbLink'
+import { cn } from '@/lib/format'
 import { useHome, useTorrents } from '@/data/hooks'
 import type { MetaItem } from '@/data/types'
 
 function Billboard({ item }: { item: MetaItem }) {
   const navigate = useNavigate()
+  const trailer = useHeroTrailer(item.trailer ? [item.trailer] : [], { title: item.name })
   return (
     <section className="relative h-[78vh] min-h-[520px] w-full overflow-hidden sm:h-[88vh]" aria-label={`Featured: ${item.name}`}>
       <Artwork src={item.background ?? item.poster} alt="" eager className="absolute inset-0 size-full scale-105 animate-[fade-up_1.2s_ease-out_both]" />
+      {trailer.layer}
       <div className="fade-left absolute inset-0" />
       <div className="fade-bottom absolute inset-x-0 bottom-0 h-2/5" />
       <div className="absolute inset-x-0 bottom-[14%] space-y-5 px-[var(--gutter)] sm:bottom-[22%] sm:max-w-[min(42rem,60vw)]">
-        <TitleLogo src={item.logo} name={item.name} className="animate-fade-up" />
+        {/* While the trailer plays the logo shrinks and the blurb steps aside, as on Netflix. */}
+        <div className={cn('origin-bottom-left transition-transform duration-700', trailer.playing && 'scale-[0.7]')}>
+          <TitleLogo src={item.logo} name={item.name} className="animate-fade-up" />
+        </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-medium text-white/85 [animation-delay:120ms] animate-fade-up">
           {item.rating != null && (
-            <span className="inline-flex items-center gap-1 font-bold text-success">
+            <ImdbLink imdbId={item.imdbId} className="inline-flex items-center gap-1 font-bold text-success">
               <Star className="size-4 fill-current" /> {item.rating.toFixed(1)}
-            </span>
+            </ImdbLink>
           )}
           {item.year && <span>{item.year}</span>}
           <span className="rounded border border-white/40 px-1.5 text-xs uppercase tracking-wider">
@@ -37,10 +45,18 @@ function Billboard({ item }: { item: MetaItem }) {
           ))}
         </div>
         {item.description && (
-          <p className="line-clamp-3 max-w-xl text-base leading-relaxed text-white/90 text-shadow-hero [animation-delay:200ms] animate-fade-up sm:text-lg">
+          <p
+            className={cn(
+              'transition-[opacity,max-height] duration-700',
+              trailer.playing ? 'max-h-0 opacity-0' : 'max-h-40 opacity-100',
+              'line-clamp-3 max-w-xl text-base leading-relaxed text-white/90 text-shadow-hero [animation-delay:200ms] animate-fade-up sm:text-lg',
+            )}
+          >
             {item.description}
           </p>
         )}
+        {/* Phones: the trailer's buttons get their own row (beside Play and More Info they'd cover them). */}
+        {trailer.controls && <div className="sm:hidden">{trailer.controls}</div>}
         <div className="flex items-center gap-3 pt-1 [animation-delay:280ms] animate-fade-up">
           <Button
             size="lg"
@@ -54,6 +70,7 @@ function Billboard({ item }: { item: MetaItem }) {
           </Button>
         </div>
       </div>
+      {trailer.controls && <div className="absolute bottom-[22%] right-[var(--gutter)] z-10 hidden sm:block">{trailer.controls}</div>}
     </section>
   )
 }
@@ -100,8 +117,8 @@ export default function HomePage() {
               title={row.title}
               action={
                 row.kind === 'downloads' ? (
-                  <Link to="/downloads" className="text-sm font-semibold text-accent-soft-foreground hover:underline">
-                    Manage
+                  <Link to="/watch-now" className="text-sm font-semibold text-accent-soft-foreground hover:underline">
+                    View all
                   </Link>
                 ) : undefined
               }
@@ -114,6 +131,7 @@ export default function HomePage() {
                     key={`${row.id}-${it.imdbId}`}
                     item={it}
                     torrent={row.kind === 'downloads' && it.torrentId != null ? byId.get(it.torrentId) : undefined}
+                    href={row.kind === 'downloads' ? watchNowHref(it, it.torrentId != null ? byId.get(it.torrentId) : undefined) : undefined}
                     className={posterW}
                   />
                 ),

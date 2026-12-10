@@ -1,12 +1,12 @@
 import { Button, InputOTP, Input, Label, Modal, REGEXP_ONLY_DIGITS, Spinner, TextField, toast } from '@heroui/react'
-import { Check, Lock, LockOpen, Trash2, UserRound } from 'lucide-react'
+import { Lock, LockOpen, Trash2, UserRound } from 'lucide-react'
 import { useState } from 'react'
 import { ApiError } from '@/data/client'
 import { useCreateProfile, useDeleteProfile, useSelectProfile, useUpdateProfile } from '@/data/hooks'
-import { AVATARS, type AvatarKey, type Profile } from '@/data/types'
+import { AVATAR_COLORS, AVATAR_PICTURES, type AvatarColor, type AvatarKey, type AvatarPicture, type Profile } from '@/data/types'
 import { cn } from '@/lib/format'
 
-const GRADIENT: Record<AvatarKey, string> = {
+const GRADIENT: Record<AvatarColor, string> = {
   crimson: 'linear-gradient(145deg, oklch(0.64 0.22 24), oklch(0.4 0.17 16))',
   amber: 'linear-gradient(145deg, oklch(0.82 0.16 78), oklch(0.58 0.16 48))',
   emerald: 'linear-gradient(145deg, oklch(0.74 0.17 155), oklch(0.46 0.12 168))',
@@ -17,7 +17,16 @@ const GRADIENT: Record<AvatarKey, string> = {
   slate: 'linear-gradient(145deg, oklch(0.62 0.03 260), oklch(0.34 0.03 262))',
 }
 
-/** Square gradient tile with the profile's initial; scales its letter with its own width. */
+// Small enough that Vite inlines them: the picker shows all 24 with no requests.
+const PICTURE_URLS = import.meta.glob<string>('../assets/avatars/*.svg', { eager: true, query: '?url', import: 'default' })
+const pictureURL = (k: AvatarPicture) => PICTURE_URLS[`../assets/avatars/${k}.svg`]
+const isPicture = (a: AvatarKey): a is AvatarPicture => (AVATAR_PICTURES as readonly string[]).includes(a)
+const avatarLabel = (a: AvatarKey) => a[0].toUpperCase() + a.slice(1)
+
+/**
+ * A profile's square avatar: an illustrated character, or a gradient tile
+ * with the profile's initial (scaled with the tile's own width).
+ */
 export function ProfileAvatar({
   name,
   avatar,
@@ -33,12 +42,18 @@ export function ProfileAvatar({
     <span
       aria-hidden
       className={cn('@container relative grid aspect-square place-items-center overflow-hidden rounded-md shadow-lg shadow-black/40', className)}
-      style={{ background: GRADIENT[avatar] ?? GRADIENT.crimson }}
+      style={isPicture(avatar) ? undefined : { background: GRADIENT[avatar] ?? GRADIENT.crimson }}
     >
-      <span className="absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,rgb(255_255_255/0.28),transparent_55%)]" />
-      <span className="relative select-none text-[46cqw] font-black uppercase leading-none text-white drop-shadow-[0_2px_6px_rgb(0_0_0/0.35)]">
-        {[...name.trim()][0] ?? '?'}
-      </span>
+      {isPicture(avatar) ? (
+        <img src={pictureURL(avatar)} alt="" draggable={false} className="absolute inset-0 size-full select-none" />
+      ) : (
+        <>
+          <span className="absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,rgb(255_255_255/0.28),transparent_55%)]" />
+          <span className="relative select-none text-[46cqw] font-black uppercase leading-none text-white drop-shadow-[0_2px_6px_rgb(0_0_0/0.35)]">
+            {[...name.trim()][0] ?? '?'}
+          </span>
+        </>
+      )}
       {locked && (
         <span className="absolute bottom-[6%] right-[6%] grid size-[24cqw] min-h-4 min-w-4 place-items-center rounded-full bg-black/55 backdrop-blur">
           <Lock className="size-[60%] text-white" />
@@ -89,10 +104,15 @@ export function PinInput({
   )
 }
 
+/** The server's detail as a sentence ("too many … in 5 minutes" → "Too many … in 5 minutes."). */
+const sentence = (s: string) => s[0].toUpperCase() + s.slice(1) + (/[.!?]$/.test(s) ? '' : '.')
+
 function errorText(e: unknown): string {
   if (e instanceof ApiError) {
     if (e.type === 'invalid-pin') return 'Wrong PIN. Try again.'
-    if (e.type === 'rate-limited') return 'Too many attempts. Wait a minute and try again.'
+    // Locked after too many wrong PINs: the server says for how long.
+    if (e.type === 'pin-locked') return e.detail ? sentence(e.detail) : 'Too many incorrect PINs. Try again later.'
+    if (e.type === 'rate-limited') return e.detail ? sentence(e.detail) : 'Too many attempts. Wait a minute and try again.'
     if (e.type === 'profile-name-taken') return 'Another profile already uses that name.'
     if (e.type === 'profile-limit') return 'You can have up to 8 profiles.'
     return e.message
@@ -153,6 +173,36 @@ export function PinModal({
   )
 }
 
+function AvatarChoice({
+  avatar,
+  name,
+  selected,
+  onSelect,
+  label,
+}: {
+  avatar: AvatarKey
+  name: string
+  selected: boolean
+  onSelect: (a: AvatarKey) => void
+  label: string
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      aria-pressed={selected}
+      onClick={() => onSelect(avatar)}
+      className={cn(
+        'rounded-md ring-offset-2 ring-offset-overlay transition outline-none focus-visible:ring-2 focus-visible:ring-accent',
+        selected ? 'ring-2 ring-white' : 'opacity-75 hover:scale-105 hover:opacity-100',
+      )}
+    >
+      <ProfileAvatar name={name || '?'} avatar={avatar} className="w-full shadow-none" />
+    </button>
+  )
+}
+
 type PinMode = 'keep' | 'set' | 'remove'
 
 /** Create a profile (profile = undefined) or edit one. */
@@ -172,7 +222,7 @@ export function ProfileFormModal({
   const del = useDeleteProfile()
   const editing = profile != null
   const [name, setName] = useState(profile?.name ?? '')
-  const [avatar, setAvatar] = useState<AvatarKey>(() => profile?.avatar ?? AVATARS[Math.floor(Math.random() * AVATARS.length)])
+  const [avatar, setAvatar] = useState<AvatarKey>(() => profile?.avatar ?? AVATAR_PICTURES[Math.floor(Math.random() * AVATAR_PICTURES.length)])
   const [pinMode, setPinMode] = useState<PinMode>(editing ? 'keep' : 'remove')
   const [pin, setPin] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -218,30 +268,23 @@ export function ProfileFormModal({
           <Modal.Body className="space-y-6">
             <div className="flex items-center gap-4">
               <ProfileAvatar name={trimmed || '?'} avatar={avatar} className="w-20 shrink-0" locked={pinMode === 'set' || (pinMode === 'keep' && profile?.hasPin)} />
-              <TextField className="flex-1" value={name} onChange={setName} isRequired maxLength={24} autoFocus={!editing}>
+              <TextField className="min-w-0 flex-1" value={name} onChange={setName} isRequired maxLength={24} autoFocus={!editing}>
                 <Label>Name</Label>
                 <Input placeholder="e.g. Sam" />
               </TextField>
             </div>
 
-            <fieldset className="space-y-2">
-              <legend className="mb-2 text-sm font-medium">Colour</legend>
+            <fieldset>
+              <legend className="mb-2 text-sm font-medium">Avatar</legend>
+              <div className="grid grid-cols-6 gap-2">
+                {AVATAR_PICTURES.map((a) => (
+                  <AvatarChoice key={a} avatar={a} name={trimmed} selected={avatar === a} onSelect={setAvatar} label={avatarLabel(a)} />
+                ))}
+              </div>
+              <p className="mt-4 mb-2 text-xs text-muted">Or your initial on a colour</p>
               <div className="grid grid-cols-8 gap-2">
-                {AVATARS.map((a) => (
-                  <button
-                    key={a}
-                    type="button"
-                    aria-label={a}
-                    aria-pressed={avatar === a}
-                    onClick={() => setAvatar(a)}
-                    className={cn(
-                      'relative aspect-square rounded-md ring-offset-2 ring-offset-background transition',
-                      avatar === a ? 'ring-2 ring-white' : 'opacity-70 hover:opacity-100',
-                    )}
-                    style={{ background: GRADIENT[a] }}
-                  >
-                    {avatar === a && <Check className="absolute inset-0 m-auto size-4 text-white" />}
-                  </button>
+                {AVATAR_COLORS.map((a) => (
+                  <AvatarChoice key={a} avatar={a} name={trimmed} selected={avatar === a} onSelect={setAvatar} label={`Initial on ${a}`} />
                 ))}
               </div>
             </fieldset>

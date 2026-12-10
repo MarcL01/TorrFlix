@@ -2,6 +2,7 @@ import { Button, Card, Form, Input, Label, Spinner, TextField } from '@heroui/re
 import { useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router'
 import { Logo } from '@/components/Brand'
+import { ApiError } from '@/data/client'
 import { useLogin, useSetupStatus } from '@/data/hooks'
 import { cn } from '@/lib/format'
 
@@ -76,7 +77,12 @@ export function LoginPage() {
         </TextField>
         {login.error && (
           <p className="rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger" role="alert">
-            {login.error.message.toLowerCase().includes('rate') ? 'Too many attempts — wait a minute and try again.' : 'Incorrect username or password.'}
+            {/* Wrong password, too many tries, or the server's own message (5xx: with a request id). */}
+            {login.error instanceof ApiError && login.error.status === 401
+              ? 'Incorrect username or password.'
+              : login.error instanceof ApiError && login.error.status === 429
+                ? 'Too many attempts — wait a minute and try again.'
+                : login.error.message}
           </p>
         )}
         <Button type="submit" fullWidth size="lg" className="font-bold" isDisabled={login.isPending || !username || !password}>

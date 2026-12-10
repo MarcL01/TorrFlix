@@ -595,3 +595,55 @@ func TestHLSDiskCacheFillsTheWholeFileAndSkipsWhatIsThere(t *testing.T) {
 		t.Fatalf("ffmpeg runs %v; want one from 50, the hole", got)
 	}
 }
+
+func TestHandlerCloseStopsSessionsForGood(t *testing.T) {
+	h := &Handler{Signer: NewSigner([]byte("secret")), FFmpeg: &FFmpeg{Path: "ffmpeg"}, LocalBase: "http://127.0.0.1:1"}
+	s, err := h.hlsSession(hlsKey{1, 0, VideoH264}, ProbeInfo{Duration: 600}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var launches fakeLaunches
+	killed := make(chan struct{})
+	s.launch = func(ctx context.Context, p *hlsProducer) error {
+		launches.record(p.from)
+		<-ctx.Done() // ffmpeg that never answers: killed through its context
+		close(killed)
+		return ctx.Err()
+	}
+	errc := make(chan error, 1)
+	go func() {
+		_, err := s.segment(context.Background(), 3)
+		errc <- err
+	}()
+	time.Sleep(50 * time.Millisecond)
+	done := make(chan struct{})
+	go func() { h.Close(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Close hangs")
+	}
+	select {
+	case <-killed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("ffmpeg not stopped")
+	}
+	select {
+	case err := <-errc:
+		if !errors.Is(err, errHLSStale) {
+			t.Fatalf("waiting request: %v; want errHLSStale", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("a request kept waiting on a stopped session")
+	}
+	// A request still holding the stopped session can't start ffmpeg again.
+	if _, err := s.segment(context.Background(), 40); !errors.Is(err, errHLSStale) {
+		t.Fatalf("stopped session: %v", err)
+	}
+	if got := launches.list(); !slices.Equal(got, []int{3}) {
+		t.Fatalf("ffmpeg runs %v; want only the first", got)
+	}
+	if _, err := h.hlsSession(hlsKey{2, 0, VideoH264}, ProbeInfo{Duration: 600}, ""); !errors.Is(err, errHLSClosed) {
+		t.Fatalf("new session after Close: %v", err)
+	}
+}

@@ -44,6 +44,8 @@ func profileErr(err error) error {
 		return problem(http.StatusForbidden, "pin-required", err.Error())
 	case errors.Is(err, auth.ErrInvalidPIN):
 		return problem(http.StatusForbidden, "invalid-pin", err.Error())
+	case errors.Is(err, auth.ErrPinLocked):
+		return problem(http.StatusTooManyRequests, "pin-locked", err.Error())
 	case errors.Is(err, auth.ErrRateLimited):
 		return problem(http.StatusTooManyRequests, "rate-limited", "Too many PIN attempts, try again in a minute")
 	case errors.Is(err, auth.ErrInvalidName), errors.Is(err, auth.ErrInvalidField):

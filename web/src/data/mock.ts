@@ -5,6 +5,7 @@ import { ApiError } from './client'
 import type {
   HomeCatalog,
   Indexer,
+  KeptDownload,
   MetaDetail,
   MetaItem,
   MetaType,
@@ -94,7 +95,8 @@ function releasesFor(item: MetaItem, season?: number, episode?: number): Release
       indexer: ix.name,
       title: `${safe}.${tag}.${q.resolution}.${q.source.replace(' ', '.')}.${q.audio.replace(/ /g, '.')}.${q.codec}-${['FLUX', 'NTb', 'SPARKS', 'RARBG', 'GalaxyRG', 'YIFY'][i % 6]}`,
       size: Math.round((q.resolution === '2160p' ? 18 : q.resolution === '1080p' ? 6 : 1.6) * 1024 ** 3 * (0.7 + ((h >>> i) % 60) / 100) / (item.type === 'series' && episode ? 8 : 1)),
-      seeders: q.lowQuality ? 4 : 30 + ((h >>> (i + 2)) % 1800),
+      // CAMs are thin; the last source is sometimes an old upload that is dead (0) or nearly (2).
+      seeders: q.lowQuality ? 4 : i === n - 1 && h % 3 !== 2 ? (h % 3) * 2 : 30 + ((h >>> (i + 2)) % 1800),
       leechers: (h >>> (i + 3)) % 140,
       publishDate: new Date(Date.now() - ((h >>> i) % 900) * 86400_000).toISOString(),
       infoHash: guid,
@@ -111,6 +113,7 @@ function releasesFor(item: MetaItem, season?: number, episode?: number): Release
 }
 
 let nextId = 4
+const kept: KeptDownload[] = []
 const torrents: Torrent[] = [
   mkTorrent(1, 'tt0816692', 'Interstellar.2014.2160p.BluRay.REMUX.HEVC.TrueHD.7.1-FLUX', 'download', 'completed', 1),
   mkTorrent(2, 'tt11280740', 'Severance.S02.1080p.WEB-DL.DDP5.1.H.264-NTb', 'download', 'downloading', 0.42),
@@ -167,9 +170,9 @@ setInterval(() => {
 /* ── Profiles: only watch history is per profile ── */
 const profiles: (Profile & { pin?: string })[] = [
   { id: 1, name: 'Alex', avatar: 'crimson', hasPin: false, isOwner: true },
-  { id: 2, name: 'Sam', avatar: 'sky', hasPin: false, isOwner: false },
+  { id: 2, name: 'Sam', avatar: 'fox', hasPin: false, isOwner: false },
   { id: 3, name: 'Jordan', avatar: 'emerald', hasPin: true, isOwner: false, pin: '1234' },
-  { id: 4, name: 'Kids', avatar: 'amber', hasPin: false, isOwner: false },
+  { id: 4, name: 'Kids', avatar: 'dino', hasPin: false, isOwner: false },
 ]
 const publicProfile = ({ pin: _pin, ...p }: (typeof profiles)[number]): Profile => p
 let activeProfile: number | null = Number(sessionStorage.getItem('mock-profile') ?? 1) || null
@@ -200,7 +203,7 @@ function home(): HomeCatalog {
     hero: byId.get('tt15239678')!,
     rows: [
       { id: 'continue', title: 'Continue Watching', kind: 'continue', items: cont },
-      { id: 'downloads', title: 'My Downloads', kind: 'downloads', items: dls },
+      { id: 'downloads', title: 'Watch Now', kind: 'downloads', items: dls.slice(0, 12) },
       { id: 'trending-movies', title: 'Trending Movies', kind: 'catalog', items: [...movies].reverse() },
       { id: 'popular-series', title: 'Popular Series', kind: 'catalog', items: series },
       { id: 'scifi', title: 'Mind-Bending Sci-Fi', kind: 'catalog', items: items.filter((i) => i.genres.includes('Sci-Fi')) },
@@ -266,6 +269,11 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
   const p = url.pathname
   const b = (body ?? {}) as Record<string, unknown>
   await wait(p.startsWith('/api/search') || p.endsWith('/releases') ? 700 : 160)
+  if (p === '/api/torrent-starts' && method === 'POST') {
+    // The real server answers done at once when the release has a magnet.
+    const t = await mockRequest<Torrent>('POST', '/api/torrents', body)
+    return { id: `job${t.id}`, done: true, torrent: t } as T
+  }
   const res = ((): unknown => {
     if (p === '/api/setup' && method === 'GET') return { needsSetup: false, authDisabled: false }
     if (p === '/api/auth/me' || p === '/api/auth/login' || p === '/api/setup') return me()
@@ -316,7 +324,15 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
         ffmpeg: { available: true, version: '7.1' }, authDisabled: false,
       }
     if (p === '/api/catalog/home') return home()
+    if (p === '/api/catalog/watch-now')
+      return torrents.filter((t) => t.mode === 'download' && t.files.some((f) => f.isVideo)).map((t) => ({ ...byId.get(t.imdbId!)!, torrentId: t.id, progress: t.progress }))
     if (p === '/api/search') return search(url.searchParams.get('q') ?? '', url.searchParams.get('type') ?? 'all')
+    if (p === '/api/meta/suggest') {
+      const q = (url.searchParams.get('q') ?? '').toLowerCase()
+      const t = url.searchParams.get('type') ?? 'all'
+      return { items: items.filter((i) => i.name.toLowerCase().includes(q) && (t === 'all' || i.type === t)).slice(0, 8) }
+    }
+    if (/^\/api\/meta\/(movie|series)\/[^/]+\/library$/.test(p)) return { entries: [] }
     let m = p.match(/^\/api\/meta\/(movie|series)\/([^/]+)(\/releases)?$/)
     if (m) {
       const type = m[1] as MetaType
@@ -325,11 +341,19 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       const season = url.searchParams.get('season')
       const episode = url.searchParams.get('episode')
       return {
-        query: it.name, tookMs: 812, unmatched: [], indexerErrors: [],
+        query: it.name, tookMs: 812, unmatched: [], indexerErrors: [], searchedAt: new Date().toISOString(), cached: false,
         titles: [{ key: it.imdbId, ...it, releases: releasesFor(it, season ? +season : undefined, episode ? +episode : undefined) }],
       }
     }
     if (p === '/api/torrents' && method === 'GET') return torrents
+    if (p === '/api/kept' && method === 'GET') return kept
+    m = p.match(/^\/api\/kept\/(\d+)$/)
+    if (m && method === 'DELETE') {
+      const i = kept.findIndex((k) => k.id === +m![1])
+      if (i < 0) throw new ApiError({ status: 404, title: 'Not found' })
+      kept.splice(i, 1)
+      return undefined
+    }
     if (p === '/api/torrents' && method === 'POST') {
       const existing = torrents.find((t) => t.infoHash === b.guid)
       if (existing) {
@@ -348,6 +372,9 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
       if (!t) throw new ApiError({ status: 404, title: 'Torrent not found' })
       if (method === 'DELETE') {
         torrents.splice(torrents.indexOf(t), 1)
+        if (t.mode === 'download' && url.searchParams.get('deleteFiles') === 'false' && t.bytesCompleted > 0)
+          kept.unshift({ id: t.id, name: t.name, infoHash: t.infoHash, folder: '/downloads', files: t.files.length,
+            size: t.bytesCompleted, imdbId: t.imdbId, poster: t.poster, keptAt: new Date().toISOString() })
         return undefined
       }
       if (m[2] === 'pause') t.status = 'paused'

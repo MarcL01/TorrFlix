@@ -4,10 +4,12 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
@@ -47,14 +49,22 @@ type Server struct {
 	trusted   []*net.IPNet
 	setupMu   sync.Mutex
 	setupDone bool
+
+	hosts       hostRules
+	starts      startJobs
+	accountSeen atomic.Bool // an account exists (it can't go away again)
 }
 
 // Init prepares derived state.
-func (s *Server) Init() { s.trusted = auth.ParseCIDRs(s.Cfg.TrustedProxies) }
+func (s *Server) Init() {
+	s.trusted = auth.ParseCIDRs(s.Cfg.TrustedProxies)
+	s.hosts = newHostRules(s.Cfg)
+}
 
 // NewHumaAPI builds the Huma API on the given mux with the project's config.
 func NewHumaAPI(mux *http.ServeMux, version string) huma.API {
 	huma.DefaultArrayNullable = false // callers always return non-nil slices
+	installErrorHook()
 	cfg := huma.DefaultConfig("TorrFlix API", version)
 	cfg.OpenAPIPath = "/api/openapi"
 	cfg.DocsPath = "/api/docs"
@@ -96,27 +106,103 @@ func (s *Server) deriveOrigin(r *http.Request) string {
 		scheme = "https"
 	}
 	host := r.Host
-	if h, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
-		if ip := net.ParseIP(h); ip != nil && auth.IsTrusted(ip, s.trusted) {
-			if v := r.Header.Get("X-Forwarded-Proto"); v == "http" || v == "https" {
-				scheme = v
-			}
-			if v := r.Header.Get("X-Forwarded-Host"); v != "" {
-				host = strings.TrimSpace(strings.Split(v, ",")[0])
-			}
+	if s.fromTrustedProxy(r) {
+		if v := lastForwarded(r, "X-Forwarded-Proto"); v == "http" || v == "https" {
+			scheme = v
+		}
+		if v := lastForwarded(r, "X-Forwarded-Host"); v != "" {
+			host = v
 		}
 	}
 	return scheme + "://" + host
 }
 
-// Middleware stores request info (client IP, UA, origin) in the context and enforces auth/CSRF.
+// fromTrustedProxy reports whether the request's peer is a trusted proxy.
+func (s *Server) fromTrustedProxy(r *http.Request) bool {
+	h, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && auth.IsTrusted(ip, s.trusted)
+}
+
+// lastForwarded returns the last value of a (possibly repeated, comma-separated)
+// X-Forwarded-* header: the one the trusted proxy in front of us set or appended.
+// Values further left came from further away, possibly from the client itself.
+func lastForwarded(r *http.Request, name string) string {
+	vals := r.Header.Values(name)
+	if len(vals) == 0 {
+		return ""
+	}
+	parts := strings.Split(vals[len(vals)-1], ",")
+	return strings.TrimSpace(parts[len(parts)-1])
+}
+
+// Middleware stores request info (client IP, UA, origin, request id) in the context,
+// refuses untrusted host names while the server is open to anyone (auth disabled or
+// setup pending) and enforces auth/CSRF.
 func (s *Server) Middleware(next http.Handler) http.Handler {
 	inner := s.Auth.Middleware(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id := newRequestID()
+		w.Header().Set("X-Request-Id", id)
+		if host := s.requestHost(r); !s.hosts.allowed(host) && s.openToAnyone(r.Context()) {
+			misdirected(w, r, host)
+			return
+		}
 		o := s.deriveOrigin(r)
 		ri := reqInfo{IP: auth.ClientIP(r, s.trusted), UA: r.UserAgent(), Origin: o, Secure: strings.HasPrefix(o, "https://")}
 		ctx := context.WithValue(r.Context(), infoKey{}, ri)
+		ctx = context.WithValue(ctx, requestIDKey{}, id)
 		ctx = stream.WithOrigin(ctx, o)
 		inner.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+// requestHost is the host name the browser used: X-Forwarded-Host from a trusted
+// proxy, else the Host header.
+func (s *Server) requestHost(r *http.Request) string {
+	if s.fromTrustedProxy(r) {
+		if v := lastForwarded(r, "X-Forwarded-Host"); v != "" {
+			return v
+		}
+	}
+	return r.Host
+}
+
+// openToAnyone reports whether a request needs no credentials: auth is disabled, or
+// setup (which creates the account) is still open. A web page that DNS-rebinds its own
+// name to this server could then drive the API, so only trusted host names are served.
+func (s *Server) openToAnyone(ctx context.Context) bool {
+	if s.Auth.Disabled() || s.configPending() {
+		return true
+	}
+	if s.accountSeen.Load() {
+		return false
+	}
+	needs, err := s.Auth.NeedsSetup(ctx)
+	if err != nil {
+		return true
+	}
+	if !needs {
+		s.accountSeen.Store(true)
+	}
+	return needs
+}
+
+func misdirected(w http.ResponseWriter, r *http.Request, host string) {
+	msg := fmt.Sprintf("TorrFlix doesn't answer to the host name %q while authentication is disabled or "+
+		"first-run setup is pending (this blocks DNS-rebinding attacks from web pages). Open it by IP address "+
+		"or a local name, or add %q to allowed_hosts in torrflix.toml (or TORRFLIX_ALLOWED_HOSTS) and restart.",
+		host, hostOnly(host))
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		w.Header().Set("Content-Type", "application/problem+json")
+		w.WriteHeader(http.StatusMisdirectedRequest)
+		b, _ := json.Marshal(huma.ErrorModel{Status: http.StatusMisdirectedRequest, Type: "host-not-allowed",
+			Title: http.StatusText(http.StatusMisdirectedRequest), Detail: msg})
+		_, _ = w.Write(b)
+		return
+	}
+	http.Error(w, msg, http.StatusMisdirectedRequest)
 }

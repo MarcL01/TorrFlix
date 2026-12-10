@@ -7,38 +7,27 @@ connections are refused).
 
 > Only use TorrFlix with content you have the right to download.
 
-![TorrFlix home screen](docs/screenshots/home.jpg)
+![TorrFlix on a laptop (profiles, home, title page with sources, episodes, search, Watch Now, player, downloads, settings), a TV (search with the on-screen keyboard) and phones (home, title, episodes, Watch Now, downloads)](docs/screenshots/torrflix.jpg)
+
+<sub>Screenshot uses the built-in demo data (`VITE_MOCK=1 pnpm -C web dev`). Artwork comes from Cinemeta and belongs to its
+respective rights holders; the player shows *Big Buck Bunny* © Blender Foundation (CC BY 3.0).</sub>
 
 ## Features
 
 - **Netflix-style browsing**: billboard, rails, continue watching, title pages with episode pickers
-- **Profiles**: a "Who's watching?" picker with optional 4-digit PINs; everyone keeps their own Continue Watching and resume points, downloads are shared
+- **Profiles**: a "Who's watching?" picker with 24 illustrated avatars (or your initial on a colour) and optional 4-digit PINs; everyone keeps their own Continue Watching and resume points, downloads are shared
 - **Prowlarr-only search**: connect once, every indexer is discovered and searched; untick the ones you want skipped
+- **Search suggestions**: titles (with posters) appear as you type, straight from Cinemeta, so indexers are only searched when you press Enter or pick one
+- **Trailers**: the billboard and title pages fade into the trailer, and resting the mouse on a poster opens a preview; switch autoplay off per device in Settings → Account
 - **Magnet links**: paste a magnet link or info hash into the search box to play or download it, or add it on the Downloads page; works even without Prowlarr
-- **Stream or download**: play while downloading, or keep it; the Download button shows live progress and can't be clicked twice
+- **Stream or download**: play while downloading, or keep it; the Download button shows live progress and can't be clicked twice; remove a download but keep its files and they stay listed under *Kept on disk* until you delete them
+- **Watch Now**: everything downloaded (or still downloading but already playable) in one place, with the most recent on Home
 - **Save to your device**: grab any finished file, or a whole torrent as one `.zip`; subtitles and other text are compressed at the highest level, video is sent as is (it's already compressed)
 - **Never seeds**: uploads disabled, inbound peers refused, torrents leave the swarm when complete
 - **VPN kill switch**: optionally bind all torrent traffic to one interface (`wg0`, `tun0`, …); traffic waits while it's down
 - **Cast from your own device**: Chromecast and AirPlay from the browser, or open in VLC / Infuse / IINA (or any player via `.m3u`)
+- **Laptop, TV and phone**: smart TVs, streaming sticks and consoles get TV mode (the arrow keys move focus, search types on an on-screen keyboard; force it with `?tv=1` / `?tv=0`); on phones, add it to your Home Screen to use it like an app
 - **One binary**: no Docker, no CGo; [starts on boot](#start-on-boot) on Linux, macOS and Windows
-
-## Screenshots
-
-| | |
-| --- | --- |
-| ![Title page with sources from Prowlarr](docs/screenshots/title.jpg) | ![Episode picker with per-episode sources](docs/screenshots/episodes.jpg) |
-| **Title page:** every source from your indexers, ranked, with one-click Play or Download | **Series:** pick an episode or grab a full-season pack |
-| ![Search results grouped by title](docs/screenshots/search.jpg) | ![Video player with cast and external player controls](docs/screenshots/player.jpg) |
-| **Search:** releases grouped under the title they belong to | **Player:** subtitles, speed, PiP, AirPlay, Chromecast, "Open in…" |
-| ![Downloads with live progress](docs/screenshots/downloads.jpg) | ![Indexer selection](docs/screenshots/indexers.jpg) |
-| **Downloads:** live progress, add a magnet link, pause/resume, save files to your device | **Search settings:** the Prowlarr API key is never shown again once saved; indexers are auto-discovered, all on by default |
-| ![Who's watching? profile picker](docs/screenshots/profiles.jpg) | ![Managing profiles in Settings](docs/screenshots/manage-profiles.jpg) |
-| **Profiles:** pick who's watching; locked profiles ask for their PIN | **Manage profiles:** names, colours and PINs; the owner adds and removes them |
-
-![TorrFlix on phones](docs/screenshots/mobile.jpg)
-
-<sub>Screenshots use the built-in demo data (`VITE_MOCK=1 pnpm -C web dev`). Artwork comes from Cinemeta and belongs to its
-respective rights holders; the player shows *Big Buck Bunny* © Blender Foundation (CC BY 3.0).</sub>
 
 ## Install
 
@@ -57,7 +46,7 @@ Download the binary for your platform from the
 
 ```sh
 chmod +x torrflix_linux_amd64 && mv torrflix_linux_amd64 torrflix
-./torrflix            # then open http://localhost:8080
+./torrflix            # then open http://localhost:8470
 ```
 
 Each release has a `sha256sums.txt`, and every binary carries a signed build-provenance
@@ -103,8 +92,8 @@ sudo torrflix service install --user torrflix --config /var/lib/torrflix/torrfli
 sudo torrflix service start
 ```
 
-Then open `http://<server-ip>:8080` for the first-run setup. If a firewall is on, allow the port
-(for example `sudo ufw allow 8080/tcp`).
+Then open `http://<server-ip>:8470` for the first-run setup. If a firewall is on, allow the port
+(for example `sudo ufw allow 8470/tcp`).
 
 **Downloads folder.** The service user has to be able to write to it. The default is
 `/var/lib/torrflix/Downloads/TorrFlix`. To use another disk, create the folder and hand it to the
@@ -133,7 +122,7 @@ instead: `sudo usermod -aG media torrflix`. The group also needs write access.
   restarts TorrFlix if it exits.
 - The unit grants `CAP_NET_RAW`, so binding torrent traffic to a VPN interface works without root.
   The interface doesn't have to be up at boot: TorrFlix waits for it.
-- Environment overrides (`TORRFLIX_LISTEN=127.0.0.1:8080`, …) can go in `/etc/sysconfig/torrflix`,
+- Environment overrides (`TORRFLIX_LISTEN=127.0.0.1:8470`, …) can go in `/etc/sysconfig/torrflix`,
   one `KEY=value` per line. The unit reads that file if it exists, even on Debian/Ubuntu. Restart
   after editing it.
 - To change the unit's flags, `uninstall` and `install` again; editing the unit by hand also works.
@@ -165,7 +154,7 @@ xattr -d com.apple.quarantine ~/Applications/TorrFlix/torrflix     # downloaded 
 ~/Applications/TorrFlix/torrflix service start
 ```
 
-Then open <http://localhost:8080>.
+Then open <http://localhost:8470>.
 
 - **Logs:** `~/torrflix.err.log`.
 - **Stop or remove:** `torrflix service stop` and `torrflix service uninstall` (full path as above).
@@ -205,7 +194,7 @@ Register-ScheduledTask -TaskName "TorrFlix" -InputObject $task
 Start-ScheduledTask -TaskName "TorrFlix"
 ```
 
-Then open <http://localhost:8080>.
+Then open <http://localhost:8470>.
 
 - **Stop / start:** `Stop-ScheduledTask TorrFlix` / `Start-ScheduledTask TorrFlix`.
 - **Upgrade:** stop the task, replace `torrflix.exe`, run `Unblock-File` on it, then start the task.
@@ -221,7 +210,7 @@ Then open <http://localhost:8080>.
 ### Profiles
 
 Setup also creates the **owner profile**. Add more under **Settings -> Profiles** (up to 8), each with an
-optional 4-digit PIN. After signing in, everyone picks their profile from "Who's watching?".
+avatar (one of 24 characters, or your initial on a colour) and an optional 4-digit PIN. After signing in, everyone picks their profile from "Who's watching?".
 
 - **Per profile:** Continue Watching and resume positions.
 - **Shared:** the download library, the streaming cache and all server settings.
@@ -238,20 +227,21 @@ Config is TOML (`--config path`, `$TORRFLIX_CONFIG`, `./torrflix.toml`, then the
 First-run setup creates it; see [`torrflix.example.toml`](torrflix.example.toml) for every key.
 Restart TorrFlix after editing it. Every key can be overridden with an
 environment variable `TORRFLIX_<SECTION>_<KEY>` (e.g. `TORRFLIX_TORRENT_INTERFACE=wg0`,
-`TORRFLIX_LISTEN=127.0.0.1:8080`); setup shows those as locked.
+`TORRFLIX_LISTEN=127.0.0.1:8470`); setup shows those as locked.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `listen` | `0.0.0.0:8080` | HTTP listen address |
+| `listen` | `0.0.0.0:8470` | HTTP listen address |
 | `public_address` | empty | External base URL for cast / m3u / external-player links; derived from the request when empty |
-| `trusted_proxies` | loopback | CIDRs whose `X-Forwarded-*` headers are honoured |
+| `trusted_proxies` | loopback | CIDRs whose `X-Forwarded-*` headers are honoured. `X-Forwarded-For` is read from the right: the client is the nearest address that isn't a trusted proxy |
+| `allowed_hosts` | empty | While `auth.disabled` is on or first-run setup is pending, TorrFlix only answers to IP addresses, `localhost`, single-label and local names (`*.local`, `*.lan`, `*.home.arpa`, `*.internal`, `*.ts.net`), this machine's host name and `public_address`; other host names get **421** (this blocks DNS-rebinding attacks from web pages). List any other name you open it by, e.g. `["flix.example.com", "*.example.net"]` (`TORRFLIX_ALLOWED_HOSTS=flix.example.com,*.example.net`) |
 | `data_dir` | OS data dir | Database (`torrflix.bolt`), cached `.torrent` files and (by default) the streaming cache |
 | `auth.disabled` | `false` | Disable login. Only behind an authenticating reverse proxy |
 | `auth.session_ttl` | `720h` | Session lifetime |
 | `torrent.interface` | empty | Bind **all** torrent traffic to this interface (VPN kill switch) |
 | `torrent.downloads_dir` | `~/Downloads/TorrFlix` | Where downloads live |
 | `torrent.cache_dir` | `<data_dir>/plays` | Streaming cache: what you watch without downloading, plus video converted for the browser (`.converted`): once a title starts, the whole file is converted into it as fast as the torrent delivers, so seeking and rewatching are served from disk |
-| `torrent.plays_cache_max` | `20GiB` | Size cap for the streaming cache (oldest evicted first); converted video gets a quarter of it on top (at least 1 GiB), least recently watched dropped first |
+| `torrent.plays_cache_max` | `20GiB` | Size cap for the streaming cache (oldest evicted first); converted video gets a quarter of it on top (at least 1 GiB), least recently watched dropped first. Removing something from the cache always deletes its data, and leftovers no torrent owns are swept away |
 | `torrent.max_connections` | `200` | Peer connections per torrent |
 | `torrent.download_rate_limit` | empty | e.g. `10MiB` (per second); empty = unlimited |
 | `torrent.dht`, `torrent.pex` | `true` | Peer discovery |
@@ -270,7 +260,7 @@ Caddy:
 
 ```
 flix.example.com {
-    reverse_proxy 127.0.0.1:8080 {
+    reverse_proxy 127.0.0.1:8470 {
         flush_interval -1
     }
 }
@@ -280,7 +270,7 @@ nginx:
 
 ```nginx
 location / {
-    proxy_pass http://127.0.0.1:8080;
+    proxy_pass http://127.0.0.1:8470;
     proxy_set_header Host $host;
     proxy_set_header X-Forwarded-For $remote_addr;
     proxy_set_header X-Forwarded-Proto $scheme;
@@ -289,6 +279,19 @@ location / {
     proxy_read_timeout 1h;
 }
 ```
+
+Cloudflare Tunnel (`cloudflared` on the same machine; loopback is trusted by default):
+
+```yaml
+ingress:
+  - hostname: flix.example.com
+    service: http://127.0.0.1:8470
+  - service: http_status:404
+```
+
+Point TorrFlix at Prowlarr's local address (`http://127.0.0.1:9696`), not a public tunnel
+hostname: Prowlarr can take up to a minute fetching a release from a Cloudflare-protected
+indexer, and Cloudflare gives up on a request after 100 seconds.
 
 Keep the proxy address in `trusted_proxies` and set `public_address` if you use cast or
 external players.
@@ -312,7 +315,7 @@ the normal route.
 Requirements: Go 1.27+, Node 24 (what CI uses) and pnpm (the version is pinned in `web/package.json`).
 
 ```sh
-go run ./cmd/torrflix --config ./torrflix.toml   # backend on :8080
+go run ./cmd/torrflix --config ./torrflix.toml   # backend on :8470
 pnpm -C web install && pnpm -C web dev           # UI on :5173, proxies the API and stream routes
 go run ./cmd/torrflix openapi > web/openapi.json && pnpm -C web gen:api   # after API changes
 ```

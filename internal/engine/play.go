@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"github.com/anacrolix/torrent"
@@ -190,7 +191,7 @@ func (e *Engine) OpenFile(ctx context.Context, id, fileIdx int) (*Media, error) 
 			f, err := os.Open(e.filePath(row, target))
 			if err == nil {
 				st, _ := f.Stat()
-				m := &Media{ReadSeekCloser: f, Size: target.Size, Name: filepath.Base(target.Path), Mime: target.Mime}
+				m := &Media{ReadSeekCloser: e.diskReader(id, f), Size: target.Size, Name: filepath.Base(target.Path), Mime: target.Mime}
 				if st != nil {
 					m.ModTime = st.ModTime()
 				}
@@ -228,6 +229,64 @@ func (e *Engine) OpenFile(ctx context.Context, id, fileIdx int) (*Media, error) 
 	_ = e.set(id, func(t *store.Torrent) { t.LastAccessedAt = time.Now() })
 	return &Media{ReadSeekCloser: &countedReader{Reader: r, h: h}, Size: f.Length(), Name: filepath.Base(f.Path()),
 		Mime: target.Mime, ModTime: row.AddedAt}, nil
+}
+
+// diskFile is a torrent file served straight from disk. While it is open the
+// torrent counts as in use (eviction and the cache sweep leave it alone), and
+// reading it now and then (and closing it) counts as watching it.
+type diskFile struct {
+	*os.File
+	e      *Engine
+	id     int
+	closed atomic.Bool
+	last   atomic.Int64 // unix nano of the last LastAccessedAt update
+}
+
+// diskTouchEvery is how often reading a file from disk refreshes its torrent's
+// LastAccessedAt.
+const diskTouchEvery = 30 * time.Second
+
+func (e *Engine) diskReader(id int, f *os.File) *diskFile {
+	e.mu.Lock()
+	e.diskReaders[id]++
+	e.mu.Unlock()
+	d := &diskFile{File: f, e: e, id: id}
+	d.last.Store(time.Now().UnixNano())
+	return d
+}
+
+func (d *diskFile) Read(p []byte) (int, error) {
+	if now := time.Now().UnixNano(); now-d.last.Load() > int64(diskTouchEvery) {
+		d.last.Store(now)
+		d.e.touchRow(d.id)
+	}
+	return d.File.Read(p)
+}
+
+func (d *diskFile) Close() error {
+	if d.closed.CompareAndSwap(false, true) {
+		d.e.mu.Lock()
+		if d.e.diskReaders[d.id]--; d.e.diskReaders[d.id] <= 0 {
+			delete(d.e.diskReaders, d.id)
+		}
+		d.e.mu.Unlock()
+		d.e.touchRow(d.id)
+	}
+	return d.File.Close()
+}
+
+// touchRow records that a torrent was just used (for the cache's LRU order).
+func (e *Engine) touchRow(id int) {
+	_ = e.set(id, func(t *store.Torrent) { t.LastAccessedAt = time.Now() })
+}
+
+// inUse reports whether anything reads a torrent now: a stream through its
+// live handle, or a file of it served from disk.
+func (e *Engine) inUse(id int) bool {
+	e.mu.Lock()
+	h, n := e.handles[id], e.diskReaders[id]
+	e.mu.Unlock()
+	return n > 0 || (h != nil && h.readers.Load() > 0)
 }
 
 // readahead is ~30 s of media assuming a ~2 h runtime, clamped to [16 MiB, 128 MiB].

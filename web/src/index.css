@@ -80,6 +80,16 @@
     from { transform: translateX(0); }
     to { transform: translateX(calc(-1 * var(--marquee-shift))); }
   }
+  /* Hover preview growing out of its poster. */
+  @keyframes preview-in {
+    from { opacity: 0; transform: scale(0.72); }
+    to { opacity: 1; transform: none; }
+  }
+  /* A trailer going full screen. */
+  @keyframes trailer-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
   @keyframes shake {
     0%, 100% { transform: none; }
     20%, 60% { transform: translateX(-8px); }
@@ -175,6 +185,19 @@ media-controller {
 }
 @media (prefers-reduced-motion: reduce) {
   .marquee-track { animation: none; }
+}
+
+/* Controls this device can't use stay out of the bar: AirPlay only in Apple
+   browsers with a receiver around, Cast only in Chrome with a Chromecast on
+   the network, and so on. media-chrome marks them, but only its themes hide
+   them. Unlayered, so it wins over the Tailwind display utilities. */
+media-captions-button:not([mediasubtitleslist]),
+media-volume-range[mediavolumeunavailable],
+media-airplay-button[mediaairplayunavailable],
+media-cast-button[mediacastunavailable],
+media-pip-button[mediapipunavailable],
+media-fullscreen-button[mediafullscreenunavailable] {
+  display: none;
 }
 
 /* Every buffered stretch of the seek bar, not only the one under the playhead

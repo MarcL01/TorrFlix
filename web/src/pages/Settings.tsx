@@ -9,6 +9,7 @@ import {
   Input,
   Label,
   Spinner,
+  Switch,
   Tabs,
   TextField,
   toast,
@@ -36,6 +37,7 @@ import {
 import type { Indexer, Profile, ProwlarrTestResult } from '@/data/types'
 import { bytes, cn } from '@/lib/format'
 import { Marquee } from '@/components/Marquee'
+import { setAutoplayTrailers, useAutoplayTrailers } from '@/lib/trailer'
 
 function Panel({ title, description, children, aside }: { title: string; description?: React.ReactNode; children: React.ReactNode; aside?: React.ReactNode }) {
   return (
@@ -83,7 +85,7 @@ function ProwlarrPanel() {
       }
     >
       <Form
-        className="grid gap-4 md:grid-cols-2"
+        className="grid grid-cols-1 gap-4 md:grid-cols-2"
         onSubmit={(e) => {
           e.preventDefault()
           save.mutate(body, {
@@ -169,7 +171,10 @@ function IndexersPanel() {
 
   const apply = (ids: string[]) => {
     const keep = new Set(ids)
-    selection.mutate(searchable.filter((i) => !keep.has(String(i.id))).map((i) => i.id))
+    selection.mutate(
+      searchable.filter((i) => !keep.has(String(i.id))).map((i) => i.id),
+      { onError: (e) => toast('Couldn’t save the indexer choice', { description: e.message, variant: 'danger' }) },
+    )
   }
 
   if (!pr?.connected) return null
@@ -182,7 +187,7 @@ function IndexersPanel() {
           <span className="text-sm tabular-nums text-muted">
             {included.length} of {searchable.length} searching
           </span>
-          <Button size="sm" variant="ghost" onPress={() => sync.mutate()} isDisabled={sync.isPending}>
+          <Button size="sm" variant="ghost" onPress={() => sync.mutate(undefined, { onError: (e) => toast('Sync failed', { description: e.message, variant: 'danger' }) })} isDisabled={sync.isPending}>
             <RefreshCw className={cn('size-4', sync.isPending && 'animate-spin')} /> Sync
           </Button>
         </div>
@@ -261,7 +266,7 @@ function MetadataPanel() {
       }
     >
       <Form
-        className="grid gap-4 md:grid-cols-2"
+        className="grid grid-cols-1 gap-4 md:grid-cols-2"
         onSubmit={(e) => {
           e.preventDefault()
           save.mutate(
@@ -304,7 +309,18 @@ function MetadataPanel() {
             Save keys
           </Button>
           {(s?.tmdbKeySet || s?.traktClientIdSet) && (
-            <Button variant="ghost" onPress={() => save.mutate({ tmdbKey: '', traktClientId: '' }, { onSuccess: () => setSaves((n) => n + 1) })}>
+            <Button
+              variant="ghost"
+              onPress={() =>
+                save.mutate(
+                  { tmdbKey: '', traktClientId: '' },
+                  {
+                    onSuccess: () => setSaves((n) => n + 1),
+                    onError: (e) => toast('Couldn’t clear the keys', { description: e.message, variant: 'danger' }),
+                  },
+                )
+              }
+            >
               Clear all keys
             </Button>
           )}
@@ -487,6 +503,24 @@ function ProfilesPanel() {
   )
 }
 
+/** Choices kept in this browser only, so a TV and a phone can differ. */
+function DevicePanel() {
+  const trailers = useAutoplayTrailers()
+  return (
+    <Panel title="This device" description="Saved in this browser only, so each TV, phone and computer can choose differently.">
+      <Switch isSelected={trailers} onChange={setAutoplayTrailers}>
+        <Switch.Content>
+          <Switch.Control>
+            <Switch.Thumb />
+          </Switch.Control>
+          <Label>Autoplay trailers</Label>
+        </Switch.Content>
+        <Description>Play trailers muted behind the featured title and title pages, and when the mouse rests on a poster.</Description>
+      </Switch>
+    </Panel>
+  )
+}
+
 type Tab = 'prowlarr' | 'metadata' | 'profiles' | 'server' | 'account'
 
 const TABS: { id: Tab; label: string; ownerOnly?: boolean }[] = [
@@ -535,8 +569,9 @@ export default function SettingsPage() {
         <Tabs.Panel id="server" className="pt-6">
           <ServerPanel />
         </Tabs.Panel>
-        <Tabs.Panel id="account" className="pt-6">
+        <Tabs.Panel id="account" className="space-y-6 pt-6">
           <AccountPanel />
+          <DevicePanel />
         </Tabs.Panel>
       </Tabs>
     </div>

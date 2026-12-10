@@ -49,6 +49,11 @@ type searchIn struct {
 	Source     string `query:"source" enum:"auto,cache,refresh" default:"auto" doc:"auto: the saved results of this search if there are any, else ask Prowlarr. cache: saved results only. refresh: ask Prowlarr again."`
 }
 
+type suggestIn struct {
+	Q    string `query:"q" minLength:"1" maxLength:"100" doc:"What has been typed so far."`
+	Type string `query:"type" enum:"all,movie,series" default:"all"`
+}
+
 type MetaPath struct {
 	Type   string `path:"type" enum:"movie,series"`
 	IMDbID string `path:"imdbId" pattern:"^tt[0-9]+$"`
@@ -141,12 +146,18 @@ func (s *Server) Register(api huma.API) {
 
 	// catalog / meta
 	huma.Register(api, op("GET", "/api/catalog/home", "get-home-catalog", tagCatalog, "Home page rows"), s.homeCatalog)
+	huma.Register(api, op("GET", "/api/catalog/watch-now", "get-watch-now", tagCatalog, "Downloads that can be streamed now, one per title"), s.watchNow)
+	huma.Register(api, op("GET", "/api/meta/suggest", "suggest-titles", tagMeta, "Titles matching what is being typed (Cinemeta; no Prowlarr search)"), s.suggest)
 	huma.Register(api, op("GET", "/api/meta/{type}/{imdbId}", "get-meta", tagMeta, "Title details"), s.getMeta)
 	huma.Register(api, op("GET", "/api/meta/{type}/{imdbId}/releases", "get-meta-releases", tagMeta, "Releases scoped to a title"), s.metaReleases)
 	huma.Register(api, op("GET", "/api/meta/{type}/{imdbId}/library", "get-meta-library", tagMeta, "What the library holds of a title, with the profile's progress"), s.metaLibrary)
 
 	// torrents
 	huma.Register(api, op("POST", "/api/torrents", "add-torrent", tagTorrents, "Add a torrent (idempotent by info hash)"), s.addTorrent)
+	huma.Register(api, op("POST", "/api/torrent-starts", "start-torrent", tagTorrents,
+		"Add a torrent in the background (answers within 2 s; poll the job when not done)"), s.startTorrent)
+	huma.Register(api, op("GET", "/api/torrent-starts/{id}", "get-torrent-start", tagTorrents,
+		"Wait up to 20 s for a background start"), s.torrentStart)
 	huma.Register(api, op("GET", "/api/torrents", "list-torrents", tagTorrents, "List torrents"), s.listTorrents)
 	huma.Register(api, op("GET", "/api/torrents/{id}", "get-torrent", tagTorrents, "Torrent with files"), s.getTorrent)
 	huma.Register(api, op("POST", "/api/torrents/{id}/pause", "pause-torrent", tagTorrents, "Pause"), s.pauseTorrent)
@@ -155,6 +166,9 @@ func (s *Server) Register(api huma.API) {
 	huma.Register(api, op("PUT", "/api/torrents/{id}/files", "set-torrent-files", tagTorrents, "Select files to download"), s.setFiles)
 	del := op("DELETE", "/api/torrents/{id}", "delete-torrent", tagTorrents, "Remove a torrent")
 	huma.Register(api, del, s.deleteTorrent)
+	huma.Register(api, op("POST", "/api/torrents/{id}/download-link", "download-link", tagTorrents, "Signed link that saves a file (or all as a zip) without a session cookie"), s.downloadLink)
+	huma.Register(api, op("GET", "/api/kept", "list-kept", tagTorrents, "Removed downloads whose files were kept on disk"), s.listKept)
+	huma.Register(api, op("DELETE", "/api/kept/{id}", "delete-kept", tagTorrents, "Delete kept files from disk, or stop listing them"), s.deleteKept)
 
 	// playback
 	huma.Register(api, op("POST", "/api/torrents/{id}/files/{index}/play", "play-file", tagPlayback, "Start playback of a file"), s.playFile)

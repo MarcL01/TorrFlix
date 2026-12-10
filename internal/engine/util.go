@@ -2,15 +2,14 @@ package engine
 
 import (
 	g "github.com/anacrolix/generics"
-	"io"
 	"os"
+	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/torrflix/torrflix/internal/store"
 )
-
-func ioCopy(dst io.Writer, src io.Reader) (int64, error) { return io.Copy(dst, src) }
 
 // set changes a stored torrent atomically (read, fn, write in one transaction).
 func (e *Engine) set(id int, fn func(*store.Torrent)) error {
@@ -37,15 +36,16 @@ func optString(s string) *string {
 func someFalse() g.Option[bool] { return g.Some(false) }
 
 // removeRetry deletes a path, retrying briefly: on Windows a just-closed (memory mapped)
-// torrent file can stay locked for a moment.
-func removeRetry(p string) {
+// torrent file can stay locked for a moment. A path that isn't there is no error.
+func removeRetry(p string) (err error) {
 	for i := 0; i < 20; i++ {
-		err := os.Remove(p)
+		err = os.Remove(p)
 		if err == nil || os.IsNotExist(err) {
-			return
+			return nil
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
+	return err
 }
 
 // renameRetry renames a path, retrying briefly on Windows, where a file that was just closed
@@ -61,11 +61,28 @@ func renameRetry(from, to string) (err error) {
 	return err
 }
 
-func removeAllRetry(p string) {
+func removeAllRetry(p string) (err error) {
 	for i := 0; i < 20; i++ {
-		if err := os.RemoveAll(p); err == nil {
-			return
+		if err = os.RemoveAll(p); err == nil {
+			return nil
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
+	return err
 }
+
+// pathKey is a path in a form that compares equal for the same file: cleaned,
+// and case-folded where the file system ignores case.
+func pathKey(p string) string {
+	p = filepath.Clean(p)
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		p = strings.ToLower(p)
+	}
+	return p
+}
+
+// samePath reports whether a and b name the same folder or file.
+func samePath(a, b string) bool { return pathKey(a) == pathKey(b) }
+
+// within reports whether p is dir or lies under it.
+func within(p, dir string) bool { return samePath(p, dir) || inside(dir, p) }

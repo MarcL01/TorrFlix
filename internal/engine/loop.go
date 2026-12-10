@@ -2,7 +2,10 @@ package engine
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/anacrolix/torrent"
@@ -29,6 +32,9 @@ func (e *Engine) loop() {
 			if n%20 == 0 {
 				e.dropIdlePlays(e.ctx)
 				e.evict(e.ctx)
+			}
+			if n == 60 || n%3600 == 0 {
+				e.sweepCache()
 			}
 		}
 	}
@@ -142,13 +148,14 @@ func (e *Engine) onComplete(h *handle) {
 
 func (e *Engine) finishDrop(h *handle) {
 	e.persistOne(e.ctx, h.id)
-	e.dropHandle(h.id)
+	if !e.dropThis(h) {
+		return // replaced meanwhile: the new handle is in charge
+	}
 	e.finalizePartFiles(e.ctx, h.id)
-	// Move finished promoted downloads out of the plays cache.
-	if row, err := e.db.Torrents.Get(h.id); err == nil && row.Mode == "download" {
-		if err := e.relocate(e.ctx, h.id); err != nil {
-			e.log.Warn("relocate", "id", h.id, "err", err)
-		}
+	// Move finished promoted downloads out of the plays cache, in the
+	// background: across disks that is a copy of the whole thing.
+	if row, err := e.db.Torrents.Get(h.id); err == nil && row.Mode == store.ModeDownload && e.inCache(row) {
+		e.relocateLater(h.id)
 	}
 }
 
@@ -222,13 +229,16 @@ func (e *Engine) dropIdlePlays(ctx context.Context) {
 	e.mu.Unlock()
 	for _, h := range idle {
 		e.persistOne(ctx, h.id)
-		e.dropHandle(h.id)
+		if !e.dropThis(h) {
+			continue
+		}
 		_ = e.setStatus(h.id, "queued")
 		e.emitUpdated(ctx, h.id)
 	}
 }
 
 // evict enforces plays_cache_max with LRU eviction of play torrents that are not in use.
+// It counts what PlaysCacheUsed shows: the plays' data and the converted video.
 func (e *Engine) evict(ctx context.Context) {
 	max := e.cfg.PlaysCacheMax
 	if max <= 0 {
@@ -240,13 +250,30 @@ func (e *Engine) evict(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	// Measured on disk: what the torrents actually take.
+	// Measured on disk (what the torrents actually take), each folder at most
+	// a minute ago: a big cache takes a while to walk.
+	const fresh = time.Minute
+	seen := map[string]bool{}
 	var used int64
 	size := make(map[int]int64, len(rows))
 	for _, r := range rows {
-		size[r.ID] = diskUsage(r.SaveDir)
+		size[r.ID] = e.dirSizes.get(r.SaveDir, fresh)
+		seen[r.SaveDir] = true
 		used += size[r.ID]
 	}
+	conv := map[string]int64{} // converted video by info hash
+	ents, _ := os.ReadDir(e.ConvertedDir())
+	for _, ent := range ents {
+		if !ent.IsDir() {
+			continue
+		}
+		d := filepath.Join(e.ConvertedDir(), ent.Name())
+		n := e.dirSizes.get(d, fresh)
+		seen[d] = true
+		conv[strings.ToLower(ent.Name())] += n
+		used += n
+	}
+	e.dirSizes.retain(seen)
 	if used <= max {
 		return
 	}
@@ -257,18 +284,24 @@ func (e *Engine) evict(ctx context.Context) {
 		}
 		e.mu.Lock()
 		h := e.handles[r.ID]
+		moving := e.moving[r.ID]
 		e.mu.Unlock()
-		if h != nil && (h.readers.Load() > 0 || h.idleFor() < time.Minute) {
+		if moving || e.inUse(r.ID) || (h != nil && h.idleFor() < time.Minute) {
 			continue
 		}
 		if time.Since(r.LastAccessedAt) < time.Minute {
 			continue
 		}
 		e.dropHandle(r.ID)
-		removeAllRetry(r.SaveDir)
+		if err := removeAllRetry(r.SaveDir); err != nil {
+			e.log.Warn("plays cache: evict", "id", r.ID, "path", r.SaveDir, "err", err)
+		}
 		e.clearCompletion(r.InfoHash)
 		e.dropConverted(r.InfoHash)
-		used -= size[r.ID]
+		e.dirSizes.forget(r.SaveDir)
+		e.dirSizes.forget(filepath.Join(e.ConvertedDir(), r.InfoHash))
+		e.cacheUse.reset()
+		used -= size[r.ID] + conv[strings.ToLower(r.InfoHash)]
 		_ = e.set(r.ID, func(t *store.Torrent) {
 			t.Status, t.BytesCompleted = store.StatusRemoved, 0
 			for i := range t.Files {

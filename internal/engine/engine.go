@@ -55,6 +55,18 @@ var (
 	ErrNotFound  = errors.New("torrent not found")
 	ErrBadFile   = errors.New("file not found in torrent")
 	ErrSuspended = errors.New("torrent interface is down")
+	// ErrMoving: the torrent's files are being moved to the downloads folder.
+	ErrMoving = errors.New("the torrent's files are being moved to the downloads folder; try again in a moment")
+	// ErrPartialDelete: some kept files could not be deleted (in use, or no
+	// permission); the record lists the ones still on disk.
+	ErrPartialDelete = errors.New("some files could not be deleted (in use, or no permission)")
+	// ErrKeepMove: removing with "keep files" could not move the data out of the
+	// streaming cache, so nothing was removed.
+	ErrKeepMove = errors.New("could not move the files to the downloads folder to keep them")
+	// ErrBadMagnet: the magnet link (or info hash) could not be parsed.
+	ErrBadMagnet = errors.New("invalid magnet link")
+	// ErrNoMetadata: the torrent's file list is not known yet.
+	ErrNoMetadata = errors.New("torrent metadata is not available yet")
 )
 
 // Engine owns the single torrent client.
@@ -78,6 +90,14 @@ type Engine struct {
 
 	uploaded atomic.Int64 // bytes written to peers across the engine's lifetime (always 0)
 	cacheUse usageCache
+	dirSizes sizeCache // disk usage per cache folder, for eviction
+
+	// diskReaders counts open files served straight from disk (no live
+	// handle), by torrent ID: eviction and the sweep leave those torrents be.
+	diskReaders map[int]int
+	// moving holds the torrents whose files are being moved to the downloads
+	// folder: nothing may start them meanwhile.
+	moving map[int]bool
 }
 
 // New builds an engine; call Start to bring it up.
@@ -94,7 +114,8 @@ func New(cfg Config, db *store.DB, bus *events.Broker, binder *netbind.Binder, l
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Engine{cfg: cfg, db: db, bus: bus, binder: binder, log: log, handles: map[int]*handle{}}
+	return &Engine{cfg: cfg, db: db, bus: bus, binder: binder, log: log, handles: map[int]*handle{},
+		diskReaders: map[int]int{}, moving: map[int]bool{}}
 }
 
 func (e *Engine) playsDir() string {
@@ -324,9 +345,10 @@ func (e *Engine) Suspend() {
 	e.suspended = true
 	cl := e.cl
 	e.cl = nil
-	ids := make([]int, 0, len(e.handles))
-	for id, h := range e.handles {
-		ids = append(ids, id)
+	for _, h := range e.handles {
+		// Stop what waits on the old handles (metadata timers above all): the
+		// torrents get new handles when the client comes back.
+		h.closeStop()
 		e.uploaded.Add(h.uploadedNow())
 	}
 	e.handles = map[int]*handle{}
@@ -344,7 +366,6 @@ func (e *Engine) Suspend() {
 			e.emitUpdated(ctx, r.ID)
 		}
 	}
-	_ = ids
 }
 
 // ResumeClient recreates the client after the interface came back and re-adds waiting torrents.
@@ -398,6 +419,7 @@ func (e *Engine) Close() error {
 	cl := e.cl
 	e.cl = nil
 	for _, h := range e.handles {
+		h.closeStop()
 		e.uploaded.Add(h.uploadedNow())
 	}
 	e.handles = map[int]*handle{}

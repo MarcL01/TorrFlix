@@ -131,7 +131,7 @@ type User struct {
 type Profile struct {
 	ID      int    `json:"id"`
 	Name    string `json:"name"`
-	Avatar  string `json:"avatar" enum:"crimson,amber,emerald,sky,violet,rose,teal,slate"`
+	Avatar  string `json:"avatar" enum:"crimson,amber,emerald,sky,violet,rose,teal,slate,fox,cat,panda,owl,frog,penguin,bunny,bear,koala,raccoon,lion,axolotl,octopus,dino,unicorn,robot,alien,ghost,astronaut,monster,popcorn,cactus,mushroom,ninja"`
 	HasPin  bool   `json:"hasPin"`
 	IsOwner bool   `json:"isOwner"`
 }
@@ -139,14 +139,14 @@ type Profile struct {
 // ProfileCreate is the body of create-profile.
 type ProfileCreate struct {
 	Name   string  `json:"name" minLength:"1" maxLength:"24" doc:"Display name (trimmed, unique case-insensitively)."`
-	Avatar string  `json:"avatar" enum:"crimson,amber,emerald,sky,violet,rose,teal,slate"`
+	Avatar string  `json:"avatar" enum:"crimson,amber,emerald,sky,violet,rose,teal,slate,fox,cat,panda,owl,frog,penguin,bunny,bear,koala,raccoon,lion,axolotl,octopus,dino,unicorn,robot,alien,ghost,astronaut,monster,popcorn,cactus,mushroom,ninja"`
 	PIN    *string `json:"pin,omitempty" pattern:"^[0-9]{4}$" doc:"Optional 4-digit PIN."`
 }
 
 // ProfileUpdate is the body of update-profile.
 type ProfileUpdate struct {
 	Name   *string `json:"name,omitempty" minLength:"1" maxLength:"24"`
-	Avatar *string `json:"avatar,omitempty" enum:"crimson,amber,emerald,sky,violet,rose,teal,slate"`
+	Avatar *string `json:"avatar,omitempty" enum:"crimson,amber,emerald,sky,violet,rose,teal,slate,fox,cat,panda,owl,frog,penguin,bunny,bear,koala,raccoon,lion,axolotl,octopus,dino,unicorn,robot,alien,ghost,astronaut,monster,popcorn,cactus,mushroom,ninja"`
 	PIN    *string `json:"pin,omitempty" pattern:"^([0-9]{4})?$" doc:"4 digits sets the PIN; an empty string removes it."`
 }
 
@@ -290,6 +290,7 @@ type MetaItem struct {
 	Rating      *float64 `json:"rating,omitempty"`
 	Genres      []string `json:"genres"`
 	Description string   `json:"description,omitempty"`
+	Trailer     string   `json:"trailer,omitempty" doc:"YouTube id of the title's main trailer"`
 	Progress    *float64 `json:"progress,omitempty"`
 	TorrentID   *int     `json:"torrentId,omitempty"`
 	FileIndex   *int     `json:"fileIndex,omitempty"`
@@ -322,6 +323,11 @@ type CatalogRow struct {
 	ID    string     `json:"id"`
 	Title string     `json:"title"`
 	Kind  string     `json:"kind" enum:"continue,downloads,catalog"`
+	Items []MetaItem `json:"items"`
+}
+
+// Suggestions are titles matching what is being typed in the search box.
+type Suggestions struct {
 	Items []MetaItem `json:"items"`
 }
 
@@ -404,6 +410,23 @@ type AddTorrentInput struct {
 	Title     string `json:"title,omitempty"`
 }
 
+// StartJob is a torrent being started from a release in the background. Getting
+// a release from Prowlarr can take a minute (it may fetch it from the indexer's
+// site), longer than a proxy such as Cloudflare keeps one request open.
+type StartJob struct {
+	ID      string      `json:"id"`
+	Done    bool        `json:"done"`
+	Torrent *Torrent    `json:"torrent,omitempty"`
+	Error   *StartError `json:"error,omitempty"`
+}
+
+// StartError is why a start failed, as the problem the API would have answered.
+type StartError struct {
+	Status int    `json:"status"`
+	Type   string `json:"type,omitempty"`
+	Detail string `json:"detail"`
+}
+
 type FileSelection struct {
 	Selected []int `json:"selected"`
 }
@@ -463,6 +486,24 @@ type TorrentProgressEvent struct {
 	Peers          int     `json:"peers"`
 	ETA            *int64  `json:"eta,omitempty"`
 	Status         string  `json:"status"`
+}
+
+// DownloadLink is a signed URL that saves a file without a session cookie.
+type DownloadLink struct {
+	URL string `json:"url"`
+}
+
+// KeptDownload is a download removed from TorrFlix whose files were kept on disk.
+type KeptDownload struct {
+	ID       int       `json:"id"`
+	Name     string    `json:"name"`
+	InfoHash string    `json:"infoHash"`
+	Folder   string    `json:"folder" doc:"Folder the files are in"`
+	Files    int       `json:"files" doc:"How many of its files are still there"`
+	Size     int64     `json:"size" doc:"Bytes they take now"`
+	ImdbID   *string   `json:"imdbId,omitempty"`
+	Poster   *string   `json:"poster,omitempty"`
+	KeptAt   time.Time `json:"keptAt"`
 }
 
 type TorrentRemovedEvent struct {

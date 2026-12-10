@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/torrflix/torrflix/internal/dto"
 	"github.com/torrflix/torrflix/internal/prowlarr"
 )
 
@@ -26,7 +27,10 @@ const (
 )
 
 const (
-	cacheMaxAge   = 30 * 24 * time.Hour // older answers are searched again
+	cacheMaxAge = 30 * 24 * time.Hour // older answers are searched again
+	// partialMaxAge is how long an answer some indexer failed (or was still
+	// searching for) is served before it is searched again.
+	partialMaxAge = 10 * time.Minute
 	cacheMaxFiles = 1000
 )
 
@@ -43,8 +47,16 @@ type ResultCache struct {
 func NewResultCache(dir string) *ResultCache { return &ResultCache{dir: dir} }
 
 type savedSearch struct {
-	At      time.Time         `json:"at"`
+	At time.Time `json:"at"`
+	// Started is when the search that found these began: an older search
+	// finishing late doesn't overwrite a newer one's answer.
+	Started time.Time `json:"started,omitempty"`
+	// Expires ends a partial answer early (see partialMaxAge).
+	Expires time.Time         `json:"expires,omitempty"`
 	Results []prowlarr.Result `json:"results"`
+	// Errors are the indexers that gave nothing (and why), shown again with
+	// the saved answer.
+	Errors []dto.IndexerError `json:"errors,omitempty"`
 }
 
 // cacheKey names one question to Prowlarr: the words, the kind of search and
@@ -59,19 +71,35 @@ func cacheKey(query, kind string, indexers []int) string {
 
 func (c *ResultCache) path(key string) string { return filepath.Join(c.dir, key+".json") }
 
-func (c *ResultCache) get(key string) (savedSearch, bool) {
-	var s savedSearch
-	b, err := os.ReadFile(c.path(key))
-	if err != nil || json.Unmarshal(b, &s) != nil || time.Since(s.At) > cacheMaxAge {
+// get reads the saved answer under key. A partial answer past its Expires is
+// a miss unless stale is set (a search that must not ask Prowlarr).
+func (c *ResultCache) get(key string, stale bool) (savedSearch, bool) {
+	s, ok := c.read(key)
+	if !ok || time.Since(s.At) > cacheMaxAge || (!stale && !s.Expires.IsZero() && time.Now().After(s.Expires)) {
 		return savedSearch{}, false
 	}
 	return s, true
 }
 
-func (c *ResultCache) put(key string, res []prowlarr.Result) time.Time {
-	s := savedSearch{At: time.Now().UTC(), Results: res}
+func (c *ResultCache) read(key string) (savedSearch, bool) {
+	var s savedSearch
+	b, err := os.ReadFile(c.path(key))
+	if err != nil || json.Unmarshal(b, &s) != nil {
+		return savedSearch{}, false
+	}
+	return s, true
+}
+
+// put saves the answer of the search begun at started, with the indexers
+// that gave nothing (errs: the answer is partial and expires sooner). An
+// answer saved by a search begun later is kept. It returns the answer's time.
+func (c *ResultCache) put(key string, started time.Time, res []prowlarr.Result, errs []dto.IndexerError) time.Time {
+	s := savedSearch{At: time.Now().UTC(), Started: started.UTC(), Results: res, Errors: errs}
 	if s.Results == nil {
 		s.Results = []prowlarr.Result{}
+	}
+	if len(errs) > 0 {
+		s.Expires = s.At.Add(partialMaxAge)
 	}
 	b, err := json.Marshal(s)
 	if err != nil {
@@ -79,6 +107,9 @@ func (c *ResultCache) put(key string, res []prowlarr.Result) time.Time {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if old, ok := c.read(key); ok && old.Started.After(s.Started) {
+		return s.At // a newer search's answer is already saved
+	}
 	if err := os.MkdirAll(c.dir, 0o755); err != nil {
 		return s.At
 	}

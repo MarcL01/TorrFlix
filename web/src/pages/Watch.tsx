@@ -24,6 +24,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { Artwork } from '@/components/Artwork'
 import { ErrorState } from '@/components/States'
 import { usePlayback, useSaveProgress, useTorrent } from '@/data/hooks'
+import { useLiveEvents } from '@/data/live'
 import type { Playback } from '@/data/types'
 import { cn, pct, speed } from '@/lib/format'
 import { attachMseStream, mseSupports, needsMse } from '@/lib/mse'
@@ -126,10 +127,12 @@ export default function WatchPage() {
   const fileIndex = Number(params.fileIndex)
   const navigate = useNavigate()
   const pb = usePlayback(torrentId, fileIndex)
-  const torrent = useTorrent(torrentId)
+  const [waiting, setWaiting] = useState(true)
+  // The swarm stats shown while it buffers: live peers and speed, and the file's share polled.
+  useLiveEvents()
+  const torrent = useTorrent(torrentId, waiting ? 2000 : false)
   const save = useSaveProgress()
   const videoRef = useRef<HTMLVideoElement | null>(null)
-  const [waiting, setWaiting] = useState(true)
   const [failed, setFailed] = useState(false)
   const lastSave = useRef(0)
   const lastSample = useRef<{ positionSec: number; durationSec: number } | null>(null)

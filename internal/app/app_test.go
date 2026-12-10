@@ -10,6 +10,8 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -243,10 +245,21 @@ func TestFullFlow(t *testing.T) {
 	if top.GUID != "g1" || top.Quality.Resolution != "2160p" || top.Quality.Codec != "HEVC" || top.State != "none" {
 		t.Fatalf("top release: %+v", top)
 	}
-	e.mu.Lock()
-	last := e.searches[len(e.searches)-1]
-	e.mu.Unlock()
-	if got := last["indexerIds"]; len(got) != 2 {
+	// Each indexer is asked on its own (a slow one must not hold back the rest).
+	askedIndexers := func(from int) []string {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		var ids []string
+		for _, q := range e.searches[from:] {
+			if len(q["indexerIds"]) != 1 {
+				t.Fatalf("one search asked indexers %v together", q["indexerIds"])
+			}
+			ids = append(ids, q["indexerIds"][0])
+		}
+		sort.Strings(ids)
+		return ids
+	}
+	if got := askedIndexers(0); !slices.Equal(got, []string{"1", "2"}) {
 		t.Fatalf("indexerIds = %v, want the two torrent indexers", got)
 	}
 
@@ -264,23 +277,21 @@ func TestFullFlow(t *testing.T) {
 	}
 	// Search again: Prowlarr is asked, and the answer is fresh.
 	e.json(t, "GET", "/api/search?q=dune&source=refresh", nil, 200, &cachedRes)
-	if asked() != before+1 || cachedRes.Cached || cachedRes.SearchedAt == nil {
+	if asked() != before+2 || cachedRes.Cached || cachedRes.SearchedAt == nil {
 		t.Fatalf("refresh: asked %d more, %+v", asked()-before, cachedRes)
 	}
 	// Saved results only, and none saved: nothing is searched.
 	cachedRes.SearchedAt = nil
 	e.json(t, "GET", "/api/search?q=arrival&source=cache", nil, 200, &cachedRes)
-	if asked() != before+1 || cachedRes.SearchedAt != nil || len(cachedRes.Titles) != 0 {
+	if asked() != before+2 || cachedRes.SearchedAt != nil || len(cachedRes.Titles) != 0 {
 		t.Fatalf("cache only: asked %d more, %+v", asked()-before, cachedRes)
 	}
 
 	// Exclude Beta (id 2): removed from indexerIds.
 	e.json(t, "PUT", "/api/indexers/selection", map[string]any{"excludedIds": []int{2}}, 200, nil)
+	from := asked()
 	e.json(t, "GET", "/api/search?q=dune", nil, 200, nil)
-	e.mu.Lock()
-	last = e.searches[len(e.searches)-1]
-	e.mu.Unlock()
-	if got := last["indexerIds"]; len(got) != 1 || got[0] != "1" {
+	if got := askedIndexers(from); !slices.Equal(got, []string{"1"}) {
 		t.Fatalf("after exclusion indexerIds = %v", got)
 	}
 	// Sync keeps the exclusion.
@@ -320,6 +331,32 @@ func TestFullFlow(t *testing.T) {
 	}
 	// Unknown guid -> expired.
 	e.json(t, "POST", "/api/torrents", map[string]any{"guid": "nope", "indexerId": 1, "mode": "play"}, 404, nil)
+	// Background starts (what the web app uses for releases): a quick one answers
+	// done at once; a failed one carries the problem; unknown jobs are 404.
+	var job struct {
+		ID      string
+		Done    bool
+		Torrent *struct{ ID int }
+		Error   *struct {
+			Status int
+			Type   string
+			Detail string
+		}
+	}
+	e.json(t, "POST", "/api/torrent-starts", map[string]any{"guid": "g1", "indexerId": 1, "mode": "download"}, 200, &job)
+	if !job.Done || job.Torrent == nil || job.Torrent.ID != tor.ID || job.Error != nil {
+		t.Fatalf("start: %+v", job)
+	}
+	e.json(t, "GET", "/api/torrent-starts/"+job.ID, nil, 200, &job)
+	if !job.Done || job.Torrent == nil || job.Torrent.ID != tor.ID {
+		t.Fatalf("start job: %+v", job)
+	}
+	job.Torrent, job.Error = nil, nil
+	e.json(t, "POST", "/api/torrent-starts", map[string]any{"guid": "nope", "indexerId": 1, "mode": "play"}, 200, &job)
+	if !job.Done || job.Torrent != nil || job.Error == nil || job.Error.Status != 404 || job.Error.Type != "release-expired" {
+		t.Fatalf("failed start: %+v %+v", job, job.Error)
+	}
+	e.json(t, "GET", "/api/torrent-starts/unknown", nil, 404, nil)
 	// Pause / resume / delete.
 	e.json(t, "POST", "/api/torrents/"+itoa(tor.ID)+"/pause", nil, 204, nil)
 	var one struct{ Status string }

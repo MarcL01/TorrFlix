@@ -14,6 +14,8 @@ import { agoLong, cn } from '@/lib/format'
 import { parseMagnet } from '@/lib/magnet'
 import { isTV } from '@/lib/tv'
 import { TvKeyboard } from '@/components/TvKeyboard'
+import { ImdbLink } from '@/components/ImdbLink'
+import { SuggestionList, suggestionText, useSuggestions } from '@/components/Suggestions'
 
 type Filter = 'all' | MetaType
 
@@ -51,9 +53,9 @@ function TitleBlock({ t }: { t: TitleGroup }) {
             <div className="flex flex-wrap items-center gap-x-3 text-sm text-muted">
               {t.year && <span>{t.year}</span>}
               {t.rating != null && (
-                <span className="inline-flex items-center gap-1 font-semibold text-warning">
+                <ImdbLink imdbId={t.imdbId} className="inline-flex items-center gap-1 font-semibold text-warning">
                   <Star className="size-3.5 fill-current" /> {t.rating.toFixed(1)}
-                </span>
+                </ImdbLink>
               )}
               {t.genres.length > 0 && <span>{t.genres.slice(0, 3).join(' • ')}</span>}
               <span className="font-medium text-foreground/70">
@@ -138,6 +140,8 @@ export default function SearchPage() {
   // indexers, so half-typed words mustn't.
   const tv = isTV()
   const [draft, setDraft] = useState(q)
+  // Titles for the half-typed word come from Cinemeta, so they can show as you type.
+  const suggestions = useSuggestions(draft !== q ? draft : '', type, tv && !noProwlarr)
   const setQuery = (v: string) => {
     const sp = new URLSearchParams(params)
     if (v.trim()) sp.set('q', v.trim())
@@ -255,6 +259,18 @@ export default function SearchPage() {
         </div>
         <TvKeyboard onChange={setDraft} onSubmit={() => setQuery(draft)} autoFocus />
         {draft.trim() && draft.trim() !== q && <p className="text-center text-sm text-muted">Press Search to find it</p>}
+        <SuggestionList
+          tv
+          items={suggestions}
+          query={draft}
+          onPick={(it) => {
+            const t = suggestionText(it)
+            setDraft(t)
+            setQuery(t)
+            // The list goes away with the pick: the remote carries on from the keyboard's Search key.
+            document.querySelector<HTMLElement>('[data-key="search"]')?.focus()
+          }}
+        />
       </aside>
       {page}
     </div>

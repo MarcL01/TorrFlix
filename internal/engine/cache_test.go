@@ -51,3 +51,58 @@ func TestPlaysCacheMeasuredOnDiskAndEvicted(t *testing.T) {
 		t.Fatalf("evicted row is %q", r.Status)
 	}
 }
+
+func TestEvictionSparesAPlayBeingReadFromDisk(t *testing.T) {
+	e := newFixture(t, "x.mkv", false).eng
+	ctx := context.Background()
+	dir := filepath.Join(e.playsDir(), "cc")
+	_ = os.MkdirAll(dir, 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "film.mkv"), make([]byte, 600<<10), 0o644)
+	r := &store.Torrent{InfoHash: "cc", Mode: store.ModePlay, Status: store.StatusCompleted, SaveDir: dir,
+		Files: []store.TorrentFile{{Path: "film.mkv", Size: 600 << 10, BytesCompleted: 600 << 10, Priority: 1}}}
+	_ = e.db.Torrents.Put(r)
+	m, err := e.OpenFile(ctx, r.ID, 0) // finished: served from disk, no live handle
+	if err != nil {
+		t.Fatal(err)
+	}
+	age := func() {
+		_ = e.set(r.ID, func(t *store.Torrent) { t.LastAccessedAt = time.Now().Add(-time.Hour) })
+	}
+	age() // a long single stream: opened an hour ago
+	e.cfg.PlaysCacheMax = 100 << 10
+	e.Evict(ctx)
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatalf("evicted while being watched: %v", err)
+	}
+	if got, _ := e.db.Torrents.Get(r.ID); got.Status == store.StatusRemoved {
+		t.Fatal("marked evicted while being watched")
+	}
+	m.Close()
+	e.Evict(ctx) // just watched: not yet
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatalf("evicted right after being watched: %v", err)
+	}
+	age()
+	e.Evict(ctx)
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatal("not evicted once nobody watches it")
+	}
+}
+
+func TestEvictionCountsConvertedVideo(t *testing.T) {
+	e := newFixture(t, "x.mkv", false).eng
+	ctx := context.Background()
+	dir := filepath.Join(e.playsDir(), "dd")
+	_ = os.MkdirAll(dir, 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "film.mkv"), make([]byte, 600<<10), 0o644)
+	_ = e.db.Torrents.Put(&store.Torrent{InfoHash: "dd", Mode: store.ModePlay, Status: store.StatusQueued, SaveDir: dir,
+		LastAccessedAt: time.Now().Add(-time.Hour)})
+	conv := filepath.Join(e.ConvertedDir(), "ee", "0-copy") // a download's converted video
+	_ = os.MkdirAll(conv, 0o755)
+	_ = os.WriteFile(filepath.Join(conv, "0.m4s"), make([]byte, 600<<10), 0o644)
+	e.cfg.PlaysCacheMax = 1 << 20 // each fits; both don't
+	e.Evict(ctx)
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatal("converted video not counted against the cache size")
+	}
+}

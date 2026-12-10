@@ -5,12 +5,15 @@ import (
 	"compress/flate"
 	"compress/gzip"
 	"context"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 	"path"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/torrflix/torrflix/internal/dto"
 	"github.com/torrflix/torrflix/internal/engine"
@@ -173,6 +176,41 @@ func (h *Handler) zipAll(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	h.zip(w, r, tid)
+}
+
+// ZipAll is the file index of a signed link to every finished file as a zip.
+const ZipAll = -1
+
+// DownloadLink is a signed URL (no session cookie needed) that saves one file,
+// or with ZipAll every finished file as a zip. An iOS home-screen app has to
+// hand downloads to Safari, which does not share the app's login.
+func (h *Handler) DownloadLink(ctx context.Context, userID, tid, idx int, base string) (string, error) {
+	v, err := h.Eng.View(ctx, tid)
+	if err != nil {
+		return "", err
+	}
+	name, query := v.Name+".zip", ""
+	if idx == ZipAll {
+		if len(zippable(v)) == 0 {
+			return "", engine.ErrBadFile
+		}
+	} else {
+		name, query = "", "?download=1"
+		for _, f := range v.Files {
+			if f.Index == idx {
+				name = f.Name
+			}
+		}
+		if name == "" {
+			return "", engine.ErrBadFile
+		}
+	}
+	tok := h.Signer.Sign(Claims{TorrentID: tid, FileIndex: idx, UserID: userID, Expires: time.Now().Add(TokenTTL)})
+	return fmt.Sprintf("%s/s/%s/%s%s", strings.TrimRight(base, "/"), tok, url.PathEscape(name), query), nil
+}
+
+func (h *Handler) zip(w http.ResponseWriter, r *http.Request, tid int) {
 	t, err := h.Eng.View(r.Context(), tid)
 	if err != nil {
 		h.fail(w, err)
@@ -186,6 +224,12 @@ func (h *Handler) zipAll(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("Content-Disposition", attachment(t.Name+".zip"))
+	if r.Method == http.MethodHead {
+		// The zip is built while it is sent (its size isn't known up front):
+		// a HEAD gets the headers without reading every file.
+		w.WriteHeader(http.StatusOK)
+		return
+	}
 	if err := writeZip(r.Context(), w, h.Eng, tid, files); err != nil && r.Context().Err() == nil {
 		// Headers are already sent; a truncated zip is how the browser learns it failed.
 		h.Log.Warn("zip download", "torrent", tid, "err", err)

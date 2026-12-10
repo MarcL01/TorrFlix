@@ -1,12 +1,14 @@
-import { Button, Checkbox, CheckboxGroup, Chip, Label, Modal, ProgressBar, Tabs, Tooltip, toast } from '@heroui/react'
+import { Button, buttonVariants, Checkbox, CheckboxGroup, Chip, Label, Modal, ProgressBar, Tabs, Tooltip, toast } from '@heroui/react'
 import {
   Check,
+  Copy,
   Download,
   DownloadCloud,
   FileArchive,
   FileText,
   FileVideo,
   FolderOpen,
+  HardDrive,
   HardDriveDownload,
   MonitorDown,
   Pause,
@@ -15,7 +17,7 @@ import {
   Users,
   Zap,
 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { Artwork } from '@/components/Artwork'
 import { MagnetBox } from '@/components/Magnet'
@@ -24,8 +26,11 @@ import { EmptyState, ErrorState } from '@/components/States'
 import {
   isActive,
   useAddTorrent,
+  useDeleteKept,
   useDeleteTorrent,
+  useDownloadLink,
   useIsOwner,
+  useKept,
   usePauseTorrent,
   usePromoteTorrent,
   useResumeTorrent,
@@ -33,7 +38,7 @@ import {
   useSystem,
   useTorrents,
 } from '@/data/hooks'
-import type { Torrent, TorrentFile, TorrentStatus } from '@/data/types'
+import type { KeptDownload, Torrent, TorrentFile, TorrentStatus } from '@/data/types'
 import { ago, bytes, cn, eta, pct, speed } from '@/lib/format'
 
 const STATUS: Record<TorrentStatus, { label: string; color: 'default' | 'accent' | 'success' | 'warning' | 'danger' }> = {
@@ -52,31 +57,107 @@ const STATUS: Record<TorrentStatus, { label: string; color: 'default' | 'accent'
 const fileHref = (t: Torrent, f: TorrentFile) => `/stream/${t.id}/${f.index}/${encodeURIComponent(f.name)}?download=1`
 const zipHref = (t: Torrent) => `/stream/${t.id}/zip/${encodeURIComponent(t.name)}.zip`
 const isDone = (f: TorrentFile) => f.selected && f.bytesCompleted >= f.size
-const saveToDevice = (href: string) => window.location.assign(href)
+
+/**
+ * An iPhone/iPad home-screen app downloads a file invisibly, then shows it in
+ * a full-screen viewer with no way back. There, saving goes through Safari
+ * instead (progress, then Files › Downloads), using a signed link because
+ * Safari doesn't share the app's login.
+ */
+const inHomeScreenApp = () => (navigator as Navigator & { standalone?: boolean }).standalone === true
+
+function useSaveToDevice(t: Torrent) {
+  const [target, setTarget] = useState<{ file?: TorrentFile } | null>(null)
+  const save = (file?: TorrentFile) => {
+    if (!inHomeScreenApp()) return window.location.assign(file ? fileHref(t, file) : zipHref(t))
+    setTarget({ file })
+  }
+  const sheet = target && <SafariSaveSheet t={t} file={target.file} onClose={() => setTarget(null)} />
+  return { save, sheet }
+}
+
+function SafariSaveSheet({ t, file, onClose }: { t: Torrent; file?: TorrentFile; onClose: () => void }) {
+  const link = useDownloadLink(t.id, file?.index, true)
+  const name = file ? file.name : `${t.name}.zip`
+  const size = file ? file.size : t.files.filter(isDone).reduce((a, f) => a + f.size, 0)
+  const copy = async () => {
+    if (!link.data) return
+    try {
+      await navigator.clipboard.writeText(link.data)
+      toast('Link copied', { description: 'Paste it into Safari to download. It works for 12 hours.', variant: 'success' })
+    } catch {
+      toast('Couldn’t copy the link', { variant: 'danger' })
+    }
+  }
+  return (
+    <Modal.Backdrop isOpen onOpenChange={(o) => !o && onClose()}>
+      <Modal.Container>
+        <Modal.Dialog className="sm:max-w-md">
+          <Modal.CloseTrigger />
+          <Modal.Header className="pr-10">
+            <Modal.Icon className="bg-accent-soft text-accent-soft-foreground">
+              <MonitorDown className="size-5" />
+            </Modal.Icon>
+            <Modal.Heading>Save to this device</Modal.Heading>
+          </Modal.Header>
+          <Modal.Body className="space-y-3">
+            <p className="break-all text-sm font-medium">
+              {name} <span className="font-normal text-muted">· {bytes(size)}</span>
+            </p>
+            <p className="text-sm text-muted">
+              The home-screen app can’t show downloads, so this one goes through Safari: it shows the progress and saves the file to Files › Downloads.
+            </p>
+            {link.error && <p className="text-sm text-danger">{link.error.message}</p>}
+          </Modal.Body>
+          <Modal.Footer className="flex-wrap">
+            <Button variant="secondary" isDisabled={!link.data} onPress={copy}>
+              <Copy className="size-4" /> Copy link
+            </Button>
+            <a
+              href={link.data}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-disabled={!link.data}
+              onClick={(e) => (link.data ? onClose() : e.preventDefault())}
+              className={cn(buttonVariants({ variant: 'primary' }), !link.data && 'pointer-events-none opacity-50')}
+            >
+              <Download className="size-4" /> Download with Safari
+            </a>
+          </Modal.Footer>
+        </Modal.Dialog>
+      </Modal.Container>
+    </Modal.Backdrop>
+  )
+}
 
 function SaveButton({ t }: { t: Torrent }) {
+  const { save, sheet } = useSaveToDevice(t)
   const done = t.files.filter(isDone)
   if (t.status !== 'completed' || done.length === 0) return null
   const one = done.length === 1 ? done[0] : undefined
   return (
-    <Tooltip delay={300}>
-      <Button
-        isIconOnly
-        size="sm"
-        variant="secondary"
-        aria-label={one ? `Save ${one.name} to this device` : 'Save all files to this device as a zip'}
-        onPress={() => saveToDevice(one ? fileHref(t, one) : zipHref(t))}
-      >
-        <MonitorDown className="size-4" />
-      </Button>
-      <Tooltip.Content>{one ? 'Save to this device' : `Save all ${done.length} files to this device (.zip)`}</Tooltip.Content>
-    </Tooltip>
+    <>
+      <Tooltip delay={300}>
+        <Button
+          isIconOnly
+          size="sm"
+          variant="secondary"
+          aria-label={one ? `Save ${one.name} to this device` : 'Save all files to this device as a zip'}
+          onPress={() => save(one)}
+        >
+          <MonitorDown className="size-4" />
+        </Button>
+        <Tooltip.Content>{one ? 'Save to this device' : `Save all ${done.length} files to this device (.zip)`}</Tooltip.Content>
+      </Tooltip>
+      {sheet}
+    </>
   )
 }
 
 function FilesDialog({ t, isOpen, onOpenChange }: { t: Torrent; isOpen: boolean; onOpenChange: (o: boolean) => void }) {
   const select = useSelectFiles()
   const navigate = useNavigate()
+  const { save, sheet } = useSaveToDevice(t)
   const saved = t.files.filter((f) => f.selected).map((f) => String(f.index))
   // Mounted only while open (see TorrentRow), so this initializes fresh each time.
   const [sel, setSel] = useState<string[]>(saved)
@@ -119,7 +200,7 @@ function FilesDialog({ t, isOpen, onOpenChange }: { t: Torrent; isOpen: boolean;
             </Button>
           )}
           {finished && (
-            <Button isIconOnly size="sm" variant="ghost" aria-label={`Save ${f.name} to this device`} onPress={() => saveToDevice(fileHref(t, f))}>
+            <Button isIconOnly size="sm" variant="ghost" aria-label={`Save ${f.name} to this device`} onPress={() => save(f)}>
               <MonitorDown className="size-4" />
             </Button>
           )}
@@ -177,7 +258,7 @@ function FilesDialog({ t, isOpen, onOpenChange }: { t: Torrent; isOpen: boolean;
           </Modal.Body>
           <Modal.Footer className="flex-wrap">
             {done.length > 1 && (
-              <Button variant="secondary" className="mr-auto" onPress={() => saveToDevice(zipHref(t))}>
+              <Button variant="secondary" className="mr-auto" onPress={() => save()}>
                 <FileArchive className="size-4" />
                 Save all as .zip
               </Button>
@@ -188,12 +269,18 @@ function FilesDialog({ t, isOpen, onOpenChange }: { t: Torrent; isOpen: boolean;
             {choosing && dirty && (
               <Button
                 isDisabled={select.isPending || sel.length === 0}
-                onPress={() => select.mutate({ id: t.id, selected: sel.map(Number) }, { onSuccess: () => onOpenChange(false) })}
+                onPress={() =>
+                  select.mutate(
+                    { id: t.id, selected: sel.map(Number) },
+                    { onSuccess: () => onOpenChange(false), onError: (e) => toast('Couldn’t change the files', { description: e.message, variant: 'danger' }) },
+                  )
+                }
               >
                 Apply
               </Button>
             )}
           </Modal.Footer>
+          {sheet}
         </Modal.Dialog>
       </Modal.Container>
     </Modal.Backdrop>
@@ -202,7 +289,9 @@ function FilesDialog({ t, isOpen, onOpenChange }: { t: Torrent; isOpen: boolean;
 
 function DeleteModal({ t, isOpen, onOpenChange }: { t: Torrent; isOpen: boolean; onOpenChange: (o: boolean) => void }) {
   const del = useDeleteTorrent()
-  const [withFiles, setWithFiles] = useState(t.mode === 'play')
+  const cached = t.mode === 'play'
+  // A kept download's files stay unless asked; the streaming cache always goes.
+  const [withFiles, setWithFiles] = useState(cached)
   return (
     <Modal.Backdrop isOpen={isOpen} onOpenChange={onOpenChange}>
       <Modal.Container>
@@ -211,18 +300,29 @@ function DeleteModal({ t, isOpen, onOpenChange }: { t: Torrent; isOpen: boolean;
             <Modal.Icon className="bg-danger-soft text-danger-soft-foreground">
               <Trash2 className="size-5" />
             </Modal.Icon>
-            <Modal.Heading>Remove download?</Modal.Heading>
+            <Modal.Heading>Remove {cached ? 'from the streaming cache' : 'download'}?</Modal.Heading>
           </Modal.Header>
           <Modal.Body className="space-y-4">
             <p className="break-all text-sm text-muted">{t.name}</p>
-            <Checkbox isSelected={withFiles} onChange={setWithFiles}>
-              <Checkbox.Content>
-                <Checkbox.Control className="border border-white/30">
-                  <Checkbox.Indicator />
-                </Checkbox.Control>
-                <Label>Also delete {bytes(t.bytesCompleted)} of files from disk</Label>
-              </Checkbox.Content>
-            </Checkbox>
+            {cached ? (
+              <p className="text-sm text-muted">Its {bytes(t.bytesCompleted)} of cached data is deleted too.</p>
+            ) : (
+              <>
+                <Checkbox isSelected={withFiles} onChange={setWithFiles}>
+                  <Checkbox.Content>
+                    <Checkbox.Control className="border border-white/30">
+                      <Checkbox.Indicator />
+                    </Checkbox.Control>
+                    <Label>Also delete {bytes(t.bytesCompleted)} of files from disk</Label>
+                  </Checkbox.Content>
+                </Checkbox>
+                {!withFiles && (
+                  <p className="text-xs text-muted">
+                    The files stay on disk and are listed under <b className="text-foreground/85">Kept on disk</b>, where you can delete them later.
+                  </p>
+                )}
+              </>
+            )}
           </Modal.Body>
           <Modal.Footer>
             <Button variant="secondary" slot="close">
@@ -231,7 +331,12 @@ function DeleteModal({ t, isOpen, onOpenChange }: { t: Torrent; isOpen: boolean;
             <Button
               variant="danger"
               isDisabled={del.isPending}
-              onPress={() => del.mutate({ id: t.id, deleteFiles: withFiles }, { onSuccess: () => onOpenChange(false) })}
+              onPress={() =>
+                del.mutate(
+                  { id: t.id, deleteFiles: cached || withFiles },
+                  { onSuccess: () => onOpenChange(false), onError: (e) => toast('Couldn’t remove it', { description: e.message, variant: 'danger' }) },
+                )
+              }
             >
               Remove
             </Button>
@@ -239,6 +344,86 @@ function DeleteModal({ t, isOpen, onOpenChange }: { t: Torrent; isOpen: boolean;
         </Modal.Dialog>
       </Modal.Container>
     </Modal.Backdrop>
+  )
+}
+
+function KeptRow({ k }: { k: KeptDownload }) {
+  const del = useDeleteKept()
+  const canRemove = useIsOwner()
+  const [open, setOpen] = useState(false)
+  const go = (deleteFiles: boolean) =>
+    del.mutate(
+      { id: k.id, deleteFiles },
+      {
+        onSuccess: () => {
+          setOpen(false)
+          if (deleteFiles) toast('Files deleted', { description: `${bytes(k.size)} freed`, variant: 'success' })
+        },
+        onError: (e) => toast('Couldn’t delete the files', { description: e.message, variant: 'danger' }),
+      },
+    )
+  return (
+    <li className="grid grid-cols-[4rem_1fr] gap-4 rounded-2xl bg-surface p-3 ring-1 ring-white/5 sm:grid-cols-[5.5rem_1fr_auto] sm:items-center sm:p-4">
+      <Artwork src={k.poster} alt={k.name} className="row-span-2 aspect-[2/3] w-full rounded-lg sm:row-span-1" />
+      <div className="min-w-0 space-y-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Chip size="sm" variant="soft" className="font-semibold">
+            <HardDrive className="size-3" /> Kept on disk
+          </Chip>
+          <span className="text-xs text-muted">Removed {ago(k.keptAt)}</span>
+        </div>
+        <Marquee className="font-mono text-[13px] leading-snug text-foreground/90">{k.name}</Marquee>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs tabular-nums text-muted">
+          <span className="font-semibold text-foreground/85">{bytes(k.size)}</span>
+          <span>
+            {k.files} file{k.files === 1 ? '' : 's'}
+          </span>
+          <code className="truncate rounded bg-white/5 px-1.5 py-0.5">{k.folder}</code>
+        </div>
+      </div>
+      {canRemove && (
+        <div className="col-start-2 flex items-center gap-1.5 sm:col-start-3 sm:justify-end">
+          <Button size="sm" variant="danger-soft" onPress={() => setOpen(true)}>
+            <Trash2 className="size-4" /> Delete files
+          </Button>
+        </div>
+      )}
+      {canRemove && (
+        <Modal.Backdrop isOpen={open} onOpenChange={setOpen}>
+          <Modal.Container>
+            <Modal.Dialog className="sm:max-w-md">
+              <Modal.Header>
+                <Modal.Icon className="bg-danger-soft text-danger-soft-foreground">
+                  <Trash2 className="size-5" />
+                </Modal.Icon>
+                <Modal.Heading>Delete kept files?</Modal.Heading>
+              </Modal.Header>
+              <Modal.Body className="space-y-3">
+                <p className="break-all text-sm text-muted">{k.name}</p>
+                <p className="text-sm text-muted">
+                  Deletes its {k.files} file{k.files === 1 ? '' : 's'} ({bytes(k.size)}) from <code className="break-all text-xs">{k.folder}</code>. Nothing else in
+                  that folder is touched.
+                </p>
+              </Modal.Body>
+              <Modal.Footer className="flex-wrap">
+                <Button variant="secondary" slot="close">
+                  Cancel
+                </Button>
+                <Tooltip delay={300}>
+                  <Button variant="secondary" isDisabled={del.isPending} onPress={() => go(false)}>
+                    Keep, stop listing
+                  </Button>
+                  <Tooltip.Content>Leave the files where they are and remove them from this list</Tooltip.Content>
+                </Tooltip>
+                <Button variant="danger" isDisabled={del.isPending} onPress={() => go(true)}>
+                  Delete {bytes(k.size)}
+                </Button>
+              </Modal.Footer>
+            </Modal.Dialog>
+          </Modal.Container>
+        </Modal.Backdrop>
+      )}
+    </li>
   )
 }
 
@@ -255,6 +440,7 @@ function TorrentRow({ t, highlight }: { t: Torrent; highlight: boolean }) {
   const moving = isActive(t.status)
   const canPause = moving
   const canResume = t.status === 'paused' || t.status === 'error'
+  const failed = (what: string) => ({ onError: (e: Error) => toast(`Couldn’t ${what}`, { description: e.message, variant: 'danger' }) })
 
   return (
     <li
@@ -313,19 +499,19 @@ function TorrentRow({ t, highlight }: { t: Torrent; highlight: boolean }) {
         )}
         {t.mode === 'play' && (
           <Tooltip delay={300}>
-            <Button size="sm" variant="secondary" onPress={() => promote.mutate(t.id)} isDisabled={promote.isPending}>
+            <Button size="sm" variant="secondary" onPress={() => promote.mutate(t.id, failed('keep it'))} isDisabled={promote.isPending}>
               <HardDriveDownload className="size-4" /> Keep
             </Button>
             <Tooltip.Content>Keep as a permanent download</Tooltip.Content>
           </Tooltip>
         )}
         {canPause && (
-          <Button isIconOnly size="sm" variant="secondary" aria-label="Pause" onPress={() => pause.mutate(t.id)} isDisabled={pause.isPending}>
+          <Button isIconOnly size="sm" variant="secondary" aria-label="Pause" onPress={() => pause.mutate(t.id, failed('pause it'))} isDisabled={pause.isPending}>
             <Pause className="size-4" />
           </Button>
         )}
         {canResume && (
-          <Button isIconOnly size="sm" variant="secondary" aria-label="Resume" onPress={() => resume.mutate(t.id)} isDisabled={resume.isPending}>
+          <Button isIconOnly size="sm" variant="secondary" aria-label="Resume" onPress={() => resume.mutate(t.id, failed('resume it'))} isDisabled={resume.isPending}>
             <Play className="size-4" />
           </Button>
         )}
@@ -345,11 +531,12 @@ function TorrentRow({ t, highlight }: { t: Torrent; highlight: boolean }) {
   )
 }
 
-type Tab = 'active' | 'completed' | 'cache'
+type Tab = 'active' | 'completed' | 'cache' | 'kept'
 
 export default function DownloadsPage() {
   const { data, isLoading, error, refetch } = useTorrents()
   const { data: sys } = useSystem()
+  const { data: kept } = useKept()
   const loc = useLocation()
   const navigate = useNavigate()
   const add = useAddTorrent()
@@ -367,12 +554,27 @@ export default function DownloadsPage() {
   // until the user picks a tab themselves.
   const [picked, setTab] = useState<Tab | null>(null)
   const tab: Tab = picked ?? (hl ? (hl.mode === 'play' ? 'cache' : hl.status === 'completed' ? 'completed' : 'active') : 'active')
+  // Once per highlight and tab (the list updates every second while anything downloads).
+  const scrolledTo = useRef<string | null>(null)
   useEffect(() => {
-    if (highlight != null) requestAnimationFrame(() => document.getElementById(`t${highlight}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }))
+    const key = `${highlight}:${tab}`
+    if (highlight == null || scrolledTo.current === key) return
+    const el = document.getElementById(`t${highlight}`)
+    if (!el) return // not loaded yet, or on another tab
+    scrolledTo.current = key
+    requestAnimationFrame(() => el.scrollIntoView({ behavior: 'smooth', block: 'center' }))
   }, [highlight, tab, data])
 
   const totalRate = (data ?? []).reduce((a, t) => a + (isActive(t.status) ? t.downRate : 0), 0)
-  const list = groups[tab]
+  const list = tab === 'kept' ? [] : groups[tab]
+  const tabs = (
+    [
+      ['active', 'In progress', 'Active', groups.active.length],
+      ['completed', 'Completed', 'Done', groups.completed.length],
+      ['cache', 'Streaming cache', 'Cache', groups.cache.length],
+      ['kept', 'Kept on disk', 'Kept', kept?.length ?? 0],
+    ] as const
+  ).filter(([k, , , n]) => k !== 'kept' || n > 0 || tab === 'kept')
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-[var(--gutter)] pb-20 pt-[calc(7rem+env(safe-area-inset-top))]">
@@ -431,17 +633,11 @@ export default function DownloadsPage() {
       <Tabs selectedKey={tab} onSelectionChange={(k) => setTab(k as Tab)}>
         <Tabs.ListContainer>
           <Tabs.List aria-label="Download groups">
-            {(
-              [
-                ['active', 'In progress', 'Active'],
-                ['completed', 'Completed', 'Done'],
-                ['cache', 'Streaming cache', 'Cache'],
-              ] as const
-            ).map(([k, label, short]) => (
+            {tabs.map(([k, label, short, n]) => (
               <Tabs.Tab key={k} id={k}>
                 <span className="hidden sm:inline">{label}</span>
                 <span className="sm:hidden">{short}</span>
-                <span className="ml-1.5 rounded-full bg-white/10 px-1.5 text-[11px] tabular-nums">{groups[k].length}</span>
+                <span className="ml-1.5 rounded-full bg-white/10 px-1.5 text-[11px] tabular-nums">{n}</span>
                 <Tabs.Indicator />
               </Tabs.Tab>
             ))}
@@ -449,7 +645,22 @@ export default function DownloadsPage() {
         </Tabs.ListContainer>
       </Tabs>
 
-      {isLoading ? (
+      {tab === 'kept' ? (
+        kept?.length ? (
+          <div className="space-y-3">
+            <p className="text-sm text-muted">Removed downloads whose files you kept. They still take space; delete them here when you no longer need them.</p>
+            <ul className="space-y-3">
+              {kept.map((k) => (
+                <KeptRow key={k.id} k={k} />
+              ))}
+            </ul>
+          </div>
+        ) : (
+          <EmptyState icon={HardDrive} title="Nothing kept on disk">
+            Downloads you remove without deleting their files show up here.
+          </EmptyState>
+        )
+      ) : isLoading ? (
         <div className="space-y-3">
           {[0, 1, 2].map((i) => (
             <div key={i} className="h-36 rounded-2xl skeleton-shine" />

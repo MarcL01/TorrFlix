@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { isMock } from './client'
-import { qk } from './hooks'
+import { patchReleaseState, qk } from './hooks'
 import type { Torrent } from './types'
 
 /** Server → UI push over `/api/events` (SSE). Event names/payloads per plan §6. */
@@ -35,6 +35,8 @@ function progress(qc: QueryClient, p: ProgressEvent) {
 function removed(qc: QueryClient, id: number) {
   qc.setQueryData<Torrent[]>(qk.torrents, (l) => l?.filter((x) => x.id !== id))
   qc.removeQueries({ queryKey: qk.torrent(id) })
+  // Removed elsewhere (another device): its sources in cached searches and title pages are fresh again.
+  patchReleaseState(qc, { torrentId: id }, { state: 'none', torrentId: undefined, progress: undefined })
   qc.invalidateQueries({ queryKey: qk.home })
 }
 
@@ -67,8 +69,9 @@ function connect(qc: QueryClient) {
 }
 
 /**
- * One shared EventSource for the signed-in app. Patches the torrents cache;
- * `useSyncReleaseStates` mirrors that into every Download button.
+ * One shared EventSource for the signed-in app (the pages and the player).
+ * Patches the torrents cache; `useSyncReleaseStates` mirrors that into every
+ * Download button.
  */
 export function useLiveEvents() {
   const qc = useQueryClient()
@@ -77,10 +80,12 @@ export function useLiveEvents() {
     connect(qc)
     return () => {
       users--
-      if (users === 0) {
+      // Going from the pages to the player (or back) keeps the connection.
+      setTimeout(() => {
+        if (users > 0) return
         source?.close()
         source = null
-      }
+      }, 2000)
     }
   }, [qc])
 }
