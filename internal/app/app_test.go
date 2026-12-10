@@ -331,6 +331,32 @@ func TestFullFlow(t *testing.T) {
 	}
 	// Unknown guid -> expired.
 	e.json(t, "POST", "/api/torrents", map[string]any{"guid": "nope", "indexerId": 1, "mode": "play"}, 404, nil)
+	// Background starts (what the web app uses for releases): a quick one answers
+	// done at once; a failed one carries the problem; unknown jobs are 404.
+	var job struct {
+		ID      string
+		Done    bool
+		Torrent *struct{ ID int }
+		Error   *struct {
+			Status int
+			Type   string
+			Detail string
+		}
+	}
+	e.json(t, "POST", "/api/torrent-starts", map[string]any{"guid": "g1", "indexerId": 1, "mode": "download"}, 200, &job)
+	if !job.Done || job.Torrent == nil || job.Torrent.ID != tor.ID || job.Error != nil {
+		t.Fatalf("start: %+v", job)
+	}
+	e.json(t, "GET", "/api/torrent-starts/"+job.ID, nil, 200, &job)
+	if !job.Done || job.Torrent == nil || job.Torrent.ID != tor.ID {
+		t.Fatalf("start job: %+v", job)
+	}
+	job.Torrent, job.Error = nil, nil
+	e.json(t, "POST", "/api/torrent-starts", map[string]any{"guid": "nope", "indexerId": 1, "mode": "play"}, 200, &job)
+	if !job.Done || job.Torrent != nil || job.Error == nil || job.Error.Status != 404 || job.Error.Type != "release-expired" {
+		t.Fatalf("failed start: %+v %+v", job, job.Error)
+	}
+	e.json(t, "GET", "/api/torrent-starts/unknown", nil, 404, nil)
 	// Pause / resume / delete.
 	e.json(t, "POST", "/api/torrents/"+itoa(tor.ID)+"/pause", nil, 204, nil)
 	var one struct{ Status string }

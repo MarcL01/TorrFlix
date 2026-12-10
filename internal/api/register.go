@@ -154,6 +154,10 @@ func (s *Server) Register(api huma.API) {
 
 	// torrents
 	huma.Register(api, op("POST", "/api/torrents", "add-torrent", tagTorrents, "Add a torrent (idempotent by info hash)"), s.addTorrent)
+	huma.Register(api, op("POST", "/api/torrent-starts", "start-torrent", tagTorrents,
+		"Add a torrent in the background (answers within 2 s; poll the job when not done)"), s.startTorrent)
+	huma.Register(api, op("GET", "/api/torrent-starts/{id}", "get-torrent-start", tagTorrents,
+		"Wait up to 20 s for a background start"), s.torrentStart)
 	huma.Register(api, op("GET", "/api/torrents", "list-torrents", tagTorrents, "List torrents"), s.listTorrents)
 	huma.Register(api, op("GET", "/api/torrents/{id}", "get-torrent", tagTorrents, "Torrent with files"), s.getTorrent)
 	huma.Register(api, op("POST", "/api/torrents/{id}/pause", "pause-torrent", tagTorrents, "Pause"), s.pauseTorrent)

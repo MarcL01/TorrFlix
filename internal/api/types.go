@@ -48,6 +48,8 @@ type (
 	TorrentFile           = dto.TorrentFile
 	Torrent               = dto.Torrent
 	AddTorrentInput       = dto.AddTorrentInput
+	StartJob              = dto.StartJob
+	StartError            = dto.StartError
 	FileSelection         = dto.FileSelection
 	Subtitle              = dto.Subtitle
 	Playback              = dto.Playback

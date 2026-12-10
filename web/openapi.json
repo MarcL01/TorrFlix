@@ -1575,6 +1575,48 @@
         ],
         "type": "object"
       },
+      "StartError": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "status": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "detail"
+        ],
+        "type": "object"
+      },
+      "StartJob": {
+        "additionalProperties": false,
+        "properties": {
+          "done": {
+            "type": "boolean"
+          },
+          "error": {
+            "$ref": "#/components/schemas/StartError"
+          },
+          "id": {
+            "type": "string"
+          },
+          "torrent": {
+            "$ref": "#/components/schemas/Torrent"
+          }
+        },
+        "required": [
+          "id",
+          "done"
+        ],
+        "type": "object"
+      },
       "Subtitle": {
         "additionalProperties": false,
         "properties": {
@@ -3895,6 +3937,89 @@
         "summary": "Server information",
         "tags": [
           "system"
+        ]
+      }
+    },
+    "/api/torrent-starts": {
+      "post": {
+        "operationId": "start-torrent",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddTorrentInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartJob"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Add a torrent in the background (answers within 2 s; poll the job when not done)",
+        "tags": [
+          "torrents"
+        ]
+      }
+    },
+    "/api/torrent-starts/{id}": {
+      "get": {
+        "operationId": "get-torrent-start",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartJob"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Wait up to 20 s for a background start",
+        "tags": [
+          "torrents"
         ]
       }
     },

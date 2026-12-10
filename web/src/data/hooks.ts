@@ -26,6 +26,7 @@ import type {
   NetInterface,
   DirCheck,
   SystemInfo,
+  StartJob,
   Torrent,
   TorrentStatus,
   User,
@@ -355,10 +356,24 @@ export function stateFromTorrent(t: Pick<Torrent, 'status' | 'mode'>): ReleaseSt
   }
 }
 
+/**
+ * Starts a release as a background job and checks back until it's done. Getting a
+ * release from Prowlarr can take a minute, longer than a proxy such as Cloudflare
+ * keeps one request open; each check-back waits at most 20 s on the server.
+ */
+async function startFromRelease(b: AddTorrentInput): Promise<Torrent> {
+  let job = await api<StartJob>('POST', '/api/torrent-starts', b)
+  // The server gives up on a start after 3 minutes; 20 checks of 20 s cover that.
+  for (let i = 0; !job.done && i < 20; i++) job = await api<StartJob>('GET', `/api/torrent-starts/${job.id}`)
+  if (job.error) throw new ApiError({ status: job.error.status, type: job.error.type, detail: job.error.detail })
+  if (!job.torrent) throw new ApiError({ status: 504, detail: 'Starting this took too long. Try again.' })
+  return job.torrent
+}
+
 export function useAddTorrent() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (b: AddTorrentInput) => api<Torrent>('POST', '/api/torrents', b),
+    mutationFn: (b: AddTorrentInput) => (b.guid ? startFromRelease(b) : api<Torrent>('POST', '/api/torrents', b)),
     // Optimistic: the button flips to "Starting…" the instant it's pressed.
     onMutate: (b) => {
       if (b.mode === 'download' && b.guid) patchReleaseState(qc, { guid: b.guid }, { state: 'queued', progress: 0 })

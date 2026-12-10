@@ -393,6 +393,14 @@ export interface AddTorrentInput {
   title?: string
 }
 
+/** A torrent started from a release in the background (Prowlarr may take a minute). */
+export interface StartJob {
+  id: string
+  done: boolean
+  torrent?: Torrent
+  error?: { status: number; type?: string; detail: string }
+}
+
 export interface ApiProblem {
   status: number
   type?: string

@@ -51,6 +51,7 @@ type Server struct {
 	setupDone bool
 
 	hosts       hostRules
+	starts      startJobs
 	accountSeen atomic.Bool // an account exists (it can't go away again)
 }
 

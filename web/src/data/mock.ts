@@ -269,6 +269,11 @@ export async function mockRequest<T>(method: string, path: string, body?: unknow
   const p = url.pathname
   const b = (body ?? {}) as Record<string, unknown>
   await wait(p.startsWith('/api/search') || p.endsWith('/releases') ? 700 : 160)
+  if (p === '/api/torrent-starts' && method === 'POST') {
+    // The real server answers done at once when the release has a magnet.
+    const t = await mockRequest<Torrent>('POST', '/api/torrents', body)
+    return { id: `job${t.id}`, done: true, torrent: t } as T
+  }
   const res = ((): unknown => {
     if (p === '/api/setup' && method === 'GET') return { needsSetup: false, authDisabled: false }
     if (p === '/api/auth/me' || p === '/api/auth/login' || p === '/api/setup') return me()

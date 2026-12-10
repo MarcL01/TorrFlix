@@ -73,6 +73,8 @@ export * from './setupConfigInput';
 export * from './setupInput';
 export * from './setupResult';
 export * from './setupStatus';
+export * from './startError';
+export * from './startJob';
 export * from './streamEvents200Item';
 export * from './subtitle';
 export * from './suggestions';

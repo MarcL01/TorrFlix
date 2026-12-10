@@ -410,6 +410,23 @@ type AddTorrentInput struct {
 	Title     string `json:"title,omitempty"`
 }
 
+// StartJob is a torrent being started from a release in the background. Getting
+// a release from Prowlarr can take a minute (it may fetch it from the indexer's
+// site), longer than a proxy such as Cloudflare keeps one request open.
+type StartJob struct {
+	ID      string      `json:"id"`
+	Done    bool        `json:"done"`
+	Torrent *Torrent    `json:"torrent,omitempty"`
+	Error   *StartError `json:"error,omitempty"`
+}
+
+// StartError is why a start failed, as the problem the API would have answered.
+type StartError struct {
+	Status int    `json:"status"`
+	Type   string `json:"type,omitempty"`
+	Detail string `json:"detail"`
+}
+
 type FileSelection struct {
 	Selected []int `json:"selected"`
 }
