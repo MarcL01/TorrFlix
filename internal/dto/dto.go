@@ -23,6 +23,10 @@ type InterfaceInfo struct {
 type FFmpegInfo struct {
 	Available bool   `json:"available"`
 	Version   string `json:"version,omitempty"`
+	// Encoder for video converted to H.264: "h264_nvenc" (NVIDIA GPU) or "libx264" (CPU).
+	Encoder string `json:"encoder,omitempty"`
+	GPU     string `json:"gpu,omitempty"`   // the GPU's name, when it is used and known
+	NoGPU   string `json:"noGpu,omitempty"` // why the GPU isn't used (empty when hwaccel = "none")
 }
 
 type SystemInfo struct {

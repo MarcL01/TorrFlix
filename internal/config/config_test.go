@@ -123,3 +123,20 @@ func TestMissingConfigGivesNewPath(t *testing.T) {
 		t.Fatalf("cache dir %q", cfg.Torrent.CacheDir)
 	}
 }
+
+func TestHWAccel(t *testing.T) {
+	t.Setenv("TORRFLIX_DATA_DIR", t.TempDir())
+	p := filepath.Join(t.TempDir(), "torrflix.toml")
+	for in, want := range map[string]string{"": HWAccelAuto, "auto": HWAccelAuto, " NVENC ": HWAccelNVENC, "none": HWAccelNone, "cuda": ""} {
+		if err := os.WriteFile(p, []byte("[ffmpeg]\nhwaccel = \""+in+"\"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		got, err := Load(p)
+		switch {
+		case want == "" && err == nil:
+			t.Errorf("hwaccel %q: accepted", in)
+		case want != "" && (err != nil || got.FFmpeg.HWAccel != want):
+			t.Errorf("hwaccel %q: got %q, %v; want %q", in, got.FFmpeg.HWAccel, err, want)
+		}
+	}
+}

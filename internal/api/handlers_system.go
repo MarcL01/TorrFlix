@@ -31,6 +31,12 @@ func (s *Server) getSystem(ctx context.Context, in *Empty) (*out[SystemInfo], er
 	}
 	if s.FFmpeg != nil {
 		si.FFmpeg = FFmpegInfo{Available: s.FFmpeg.Available, Version: s.FFmpeg.Version}
+		if s.FFmpeg.Available {
+			si.FFmpeg.Encoder, si.FFmpeg.NoGPU = s.FFmpeg.Encoder(), s.FFmpeg.GPUError
+			if s.FFmpeg.GPU != nil {
+				si.FFmpeg.GPU = s.FFmpeg.GPU.Name
+			}
+		}
 	}
 	return &out[SystemInfo]{si}, nil
 }

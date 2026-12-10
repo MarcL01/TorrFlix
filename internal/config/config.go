@@ -37,7 +37,18 @@ type Torrent struct {
 
 type FFmpeg struct {
 	Path string `toml:"path"`
+	// HWAccel picks the H.264 encoder for converted video: "auto" (an NVIDIA GPU's
+	// NVENC when it works, else the CPU), "nvenc" (same, but say so loudly when
+	// the GPU can't be used) or "none" (always the CPU).
+	HWAccel string `toml:"hwaccel"`
 }
+
+// HWAccel values.
+const (
+	HWAccelAuto  = "auto"
+	HWAccelNVENC = "nvenc"
+	HWAccelNone  = "none"
+)
 
 // Config is the full server configuration.
 type Config struct {
@@ -72,6 +83,7 @@ func Defaults() Config {
 			DHT:            true,
 			PEX:            true,
 		},
+		FFmpeg: FFmpeg{HWAccel: HWAccelAuto},
 	}
 }
 
@@ -194,6 +206,13 @@ func (c *Config) resolve() error {
 	}
 	if _, err := ParseSize(c.Torrent.DownloadRateLimit); err != nil {
 		return fmt.Errorf("torrent.download_rate_limit: %w", err)
+	}
+	switch c.FFmpeg.HWAccel = strings.ToLower(strings.TrimSpace(c.FFmpeg.HWAccel)); c.FFmpeg.HWAccel {
+	case "":
+		c.FFmpeg.HWAccel = HWAccelAuto
+	case HWAccelAuto, HWAccelNVENC, HWAccelNone:
+	default:
+		return fmt.Errorf("ffmpeg.hwaccel: %q is not auto, nvenc or none", c.FFmpeg.HWAccel)
 	}
 	return nil
 }
@@ -329,11 +348,15 @@ pex = %t
 [ffmpeg]
 # Empty: look up "ffmpeg" on PATH; remux feature disabled if not found.
 path = %s
+# Encoder for video converted to H.264: "auto" uses an NVIDIA GPU (NVENC) when one
+# works and the CPU otherwise; "nvenc" is the same but warns when the GPU can't be
+# used; "none" always uses the CPU.
+hwaccel = %s
 `, q(c.Listen), q(c.PublicAddress), qlist(c.TrustedProxies), qlist(c.AllowedHosts), q(c.DataDir),
 		c.Auth.Disabled, q(c.Auth.SessionTTL),
 		q(c.Torrent.Interface), q(c.Torrent.DownloadsDir), q(c.Torrent.CacheDir), q(c.Torrent.PlaysCacheMax),
 		c.Torrent.MaxConnections, q(c.Torrent.DownloadRateLimit), c.Torrent.DHT, c.Torrent.PEX,
-		q(c.FFmpeg.Path))
+		q(c.FFmpeg.Path), q(c.FFmpeg.HWAccel))
 	return []byte(b.String())
 }
 

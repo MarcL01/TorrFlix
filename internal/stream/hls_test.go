@@ -256,8 +256,22 @@ func TestHLSWithRealFFmpeg(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, path) }))
 	defer srv.Close()
 	out := t.TempDir()
-	for _, mode := range []string{VideoHVC1, VideoH264} {
-		s := newHLSSession(hlsKey{1, 0, mode}, pi)
+	modes := []string{VideoHVC1, VideoH264}
+	gpu, err := detectNVENC(ff)
+	if err == nil {
+		modes = append(modes, "gpu") // H.264 again, encoded with NVENC
+	} else {
+		t.Logf("no NVENC: %v", err)
+	}
+	for _, mode := range modes {
+		key := hlsKey{1, 0, mode}
+		if mode == "gpu" {
+			key.mode = VideoH264
+		}
+		s := newHLSSession(key, pi)
+		if mode == "gpu" {
+			s.gpu = gpu
+		}
 		s.input, s.ffmpeg = srv.URL+"/media.mkv", ff
 		s.onFailed = func(err error, stderr string) { t.Errorf("%s: ffmpeg: %v\n%s", mode, err, stderr) }
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)

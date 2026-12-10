@@ -256,6 +256,15 @@
           "available": {
             "type": "boolean"
           },
+          "encoder": {
+            "type": "string"
+          },
+          "gpu": {
+            "type": "string"
+          },
+          "noGpu": {
+            "type": "string"
+          },
           "version": {
             "type": "string"
           }

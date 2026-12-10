@@ -38,3 +38,7 @@ pex = true
 [ffmpeg]
 # Empty: look up "ffmpeg" on PATH; remux feature disabled if not found.
 path = ""
+# Encoder for video converted to H.264: "auto" uses an NVIDIA GPU (NVENC) when one
+# works and the CPU otherwise; "nvenc" is the same but warns when the GPU can't be
+# used; "none" always uses the CPU.
+hwaccel = "auto"

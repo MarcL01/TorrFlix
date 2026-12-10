@@ -134,6 +134,14 @@ instead: `sudo usermod -aG media torrflix`. The group also needs write access.
   decode, like x265/HEVC in Firefox or most Linux browsers, is converted to H.264 while you watch,
   and audio it can't play (DTS, TrueHD) is converted to AAC. Converting video takes real CPU: a
   recent x86 handles 1080p easily, a Raspberry Pi doesn't. Restart TorrFlix after installing it.
+- With an NVIDIA GPU (GTX 10-series or newer), video is converted on it instead: TorrFlix tests
+  NVENC when it starts and uses it when it works, keeping decoding and resizing on the GPU too, so
+  even 4K HEVC costs the CPU next to nothing. It needs the NVIDIA driver and an ffmpeg built with
+  NVENC (Ubuntu's and Debian's packages are; so are the static builds from BtbN and gyan.dev).
+  Settings → Server shows which encoder is in use. If the GPU is busy (consumer cards run a
+  limited number of encodes at once) or can't decode a file, that conversion falls back to the CPU.
+  VirtualBox can't pass a GPU through to a VM: run TorrFlix on the host, in a container with
+  the NVIDIA Container Toolkit, or in a VM under Proxmox/KVM with PCIe passthrough.
 
 </details>
 
@@ -246,6 +254,7 @@ environment variable `TORRFLIX_<SECTION>_<KEY>` (e.g. `TORRFLIX_TORRENT_INTERFAC
 | `torrent.download_rate_limit` | empty | e.g. `10MiB` (per second); empty = unlimited |
 | `torrent.dht`, `torrent.pex` | `true` | Peer discovery |
 | `ffmpeg.path` | empty | ffmpeg for files the device can't decode (video converted to H.264, audio to AAC); looked up on `PATH` when empty, with `ffprobe` next to it. Not needed for MKVs the device can decode |
+| `ffmpeg.hwaccel` | `auto` | Encoder for converted video: `auto` uses an NVIDIA GPU (NVENC) when one passes a test at startup and the CPU otherwise; `nvenc` is the same but logs a warning when the GPU can't be used; `none` always uses the CPU |
 
 There is no inbound listen port: TorrFlix only makes outbound peer connections.
 

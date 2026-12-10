@@ -136,7 +136,8 @@ func New(ctx context.Context, cfg config.Config, version string, ui fs.FS, log *
 	}
 	a.Engine = eng
 
-	ff := stream.DetectFFmpeg(cfg.FFmpeg.Path)
+	ff := stream.DetectFFmpeg(cfg.FFmpeg.Path, cfg.FFmpeg.HWAccel)
+	logEncoder(log, ff, cfg.FFmpeg.HWAccel)
 	ln, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
 		eng.Close()
@@ -294,4 +295,19 @@ func localBase(a net.Addr) string {
 		host = "127.0.0.1"
 	}
 	return "http://" + net.JoinHostPort(host, port)
+}
+
+// logEncoder says how video converted to H.264 will be encoded.
+func logEncoder(log *slog.Logger, ff *stream.FFmpeg, hwaccel string) {
+	switch {
+	case !ff.Available:
+	case ff.GPU != nil:
+		log.Info("converting video on the GPU", "encoder", stream.EncoderNVENC, "gpu", ff.GPU.Name, "gpu_decode", ff.GPU.Decode)
+	case hwaccel == config.HWAccelNVENC:
+		log.Warn("ffmpeg.hwaccel is nvenc but the GPU can't be used; converting video on the CPU", "reason", ff.GPUError)
+	case hwaccel == config.HWAccelNone:
+		log.Info("converting video on the CPU (ffmpeg.hwaccel = none)", "encoder", stream.EncoderCPU)
+	default:
+		log.Info("converting video on the CPU", "encoder", stream.EncoderCPU, "no_gpu", ff.GPUError)
+	}
 }
